@@ -17,7 +17,7 @@ export interface SceneMiniPalette {
   surfaceHover: string;
   /** Subtle tonal hairline border for modals & inputs */
   borderSubtle: string;
-  /** Restrained editorial wordmark "Mockup Vision" & muted labels (ref: #A7614F) */
+  /** Restrained editorial wordmark "Mockups Ink" & muted labels (ref: #A7614F) */
   wordmark: string;
   /** Softer tonal copy & inactive tab text inside modals */
   accentSoft: string;

@@ -73,8 +73,9 @@ try {
   const single = await exportMockupArchive(pair[0], { includeArtwork: false, name: 'Demo.MCKP' });
   assert.equal(single.filename, 'Demo.mckp');
   const { examples } = await vite.ssrLoadModule('/src/examples.ts');
-  const assets = examples.flatMap(({ id }) => [id + '.mckp', id + '.webp']);
-  assert.deepEqual(readdirSync('public/examples').sort(), assets.sort(), 'Only bundled projects and their thumbnails belong in public/examples');
+  const { SAMPLES } = await load('samples');
+  const assets = [...examples.flatMap(({ id }) => [id + '.mckp', id + '.webp']), ...SAMPLES.map(name => 'art-' + name + '.webp')];
+  assert.deepEqual(readdirSync('public/examples').sort(), assets.sort(), 'Only bundled projects, their thumbnails and the sample artwork belong in public/examples');
   for (const { id } of examples) {
     const bytes = readFileSync('public/examples/' + id + '.mckp');
     assert.ok(!/["'](?:\w*prompt|apiKey)["']\s*:/i.test(bytes.toString('latin1')));

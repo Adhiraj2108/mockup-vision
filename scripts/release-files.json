@@ -176,9 +176,16 @@
     "src/vite-env.d.ts",
     "tsconfig.json",
     "vercel.json",
-    "vite.config.ts"
+    "vite.config.ts",
+    "public/examples/art-alder.webp",
+    "public/examples/art-harbour.webp",
+    "public/examples/art-sunday.webp",
+    "src/engine/samples.ts"
   ],
   "examples": {
+    "public/examples/art-alder.webp": "27b6bef7d7ab603def027709664c0e68a1219cfc6da70d67dcb6a9b3ff5e3522",
+    "public/examples/art-harbour.webp": "666fac1c4fb391116233014ecb5ee7210423ac3951f71bedb06c84646de2505a",
+    "public/examples/art-sunday.webp": "a2dde5eb9b364973a461d1ecfc425737c6b9aad037dd65d81863c8bfc513ddf1",
     "public/examples/box.mckp": "97480db7060733b267359ba244dda754dbad8907260f3d6bf709efe9988ff799",
     "public/examples/box.webp": "c71b6f4ce719f113b63ba7c2d64102127ca09f44905c3e8a3e9a76ea05717956",
     "public/examples/building.mckp": "2d2fc9f417ba5899e834962d931a5f7527991400a4e42d03adc50989dcfb10b5",

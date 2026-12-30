@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { designTokens } from '../../design/tokens';
 import { groupHistory, type HistoryItem } from '../../engine/history';
@@ -48,7 +48,9 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
 }
 
 // The Home title shrinks into this page's heading. Show the list once it has cleared the space.
-const AFTER_TITLE = { ...MATCH_CUT_IN, delay: .12, opacity: { delay: .12, duration: .01 } };
+const after = (delay: number) => ({ ...MATCH_CUT_IN, delay, opacity: { delay, duration: .01 } });
+const AFTER_TITLE = after(.12);
+const EMPTY_LINE = after(1.12);
 
 export function HistoryList({ onResumeSelection }: { onResumeSelection: () => void }) {
   const fromHome = useAppStore(s => s.previousStage === 'home');
@@ -59,6 +61,9 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
   const groups = useMemo(() => groupHistory(items ?? []), [items]);
   const scroller = useRef<HTMLDivElement>(null);
   const loaded = items !== null;
+  // Deleting the last mockup shows the line right away.
+  const [openedEmpty] = useState(!items?.length);
+  const start = { y: designTokens.motion.panel.enterOffset, opacity: 0 };
   useLayoutEffect(() => {
     if (loaded) scroller.current!.scrollTop = useHistory.getState().scrollTop;
   }, [loaded]);
@@ -72,16 +77,16 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
         <Icon name="list" />
       </IconButton>
     </div>
-    <motion.div ref={scroller} initial={wait && { y: designTokens.motion.panel.enterOffset, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={AFTER_TITLE}
+    <motion.div ref={scroller} initial={wait && start} animate={{ y: 0, opacity: 1 }} transition={AFTER_TITLE}
       className="history-scroll" onScroll={e => useHistory.setState({ scrollTop: e.currentTarget.scrollTop })}>
       {pendingSelection && <PillButton size="compact" className="history-resume" onClick={onResumeSelection}>Resume last previews</PillButton>}
       {groups.map(group => <section key={group.label}>
         <h3 className="font-display ui-type-choice">{group.label}</h3>
         <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
       </section>)}
-      {items?.length === 0 && <div>
+      {items?.length === 0 && <motion.div initial={wait && openedEmpty && start} animate={{ y: 0, opacity: 1 }} transition={EMPTY_LINE}>
         <h3 className="history-empty font-display ui-type-title">No mockups yet</h3>
-      </div>}
+      </motion.div>}
     </motion.div>
   </div>;
 }

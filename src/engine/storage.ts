@@ -24,7 +24,7 @@ export interface CachedSelectionSession {
   savedAt: number;
 }
 
-// Keep the original storage names so Mockup Vision can reopen existing sessions and API keys.
+// Keep the original storage names so the app can reopen existing sessions and API keys.
 const API_KEY_STORAGE = 'mockup_creator_gemini_api_key_v1';
 const DB_NAME = 'mockup_creator_cache_v1';
 const STORE_NAME = 'sessions';
@@ -113,6 +113,21 @@ export async function saveProject(id: string, project: MockupProject, { onlyIfNe
       history.put(describeProject(id, project, items.find(item => item.id === id)));
       tx.objectStore(PROJECTS).put(cleanSession(project), id);
       if (latest) tx.objectStore(STORE_NAME).put('studio' as CachedSessionKind, 'last_session_kind');
+    };
+  });
+}
+
+/** Saves all of them or none, and only while History is empty. Deleted mockups still count until erased. */
+export function saveFirstProjects(projects: [id: string, project: MockupProject][]) {
+  return transact([HISTORY, PROJECTS], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const count = history.count();
+    count.onsuccess = () => {
+      if (count.result) return;
+      for (const [id, project] of projects) {
+        history.put(describeProject(id, project));
+        tx.objectStore(PROJECTS).put(cleanSession(project), id);
+      }
     };
   });
 }

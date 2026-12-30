@@ -616,7 +616,19 @@
   top: calc(var(--ui-layout-wordmark-top) - var(--ui-space-2) + 2px);
   right: calc(var(--ui-layout-wordmark-left) - 6px);
   display: flex;
+  padding: var(--ui-space-1);
 }
+/* The discs sit as close as the Studio toolbar's. Each keeps its own half of the space between them. */
+.history-switch > .ui-pill {
+  --rim: calc(var(--ui-space-1) / 2);
+  position: relative;
+  width: calc(var(--ui-control-compact) + 2 * var(--rim));
+  height: calc(var(--ui-control-compact) + 2 * var(--rim));
+  border-width: var(--rim);
+}
+.history-switch > .ui-pill::before { content: ''; position: absolute; inset: -6px; }
+.history-switch > .ui-pill:first-child::before { right: calc(-1 * var(--rim)); }
+.history-switch > .ui-pill:last-child::before { left: calc(-1 * var(--rim)); }
 .history-scroll {
   position: absolute;
   inset: 96px 0 0;

@@ -1065,7 +1065,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
             <Icon name="canvasInfo" />
           </IconButton>
           <button
-            aria-label="Mockup Vision"
+            aria-label="Mockups Ink"
             onClick={() => setStage('home')}
             style={{ color: shades.accentLight, lineHeight: 0.92 }}
             className="max-[320px]:hidden font-display ui-type-body tracking-[-0.02em] text-left cursor-pointer opacity-80 ml-0.5"

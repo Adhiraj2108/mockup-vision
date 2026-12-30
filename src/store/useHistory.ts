@@ -70,6 +70,7 @@ export async function refreshHistory() {
   try {
     await adoptLastSession().catch(() => notify('The last mockup from an earlier version could not be added to History.', 'error'));
     await eraseDeleted(Date.now() - 2 * ACTION_NOTICE_MS, signedIn());
+    await import('../engine/samples').then(({ addSamples }) => addSamples()).catch(() => { /* Optional */ });
     const [items, pendingSelection] = await Promise.all([listHistory(), hasPendingSelection()]);
     useHistory.setState({ pendingSelection, failed: [] });
     show(items);
