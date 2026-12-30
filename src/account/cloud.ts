@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
-  GoogleAuthProvider, indexedDBLocalPersistence, initializeAuth, onAuthStateChanged, signInWithCredential, signOut, type User,
+  indexedDBLocalPersistence, initializeAuth, OAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User,
 } from 'firebase/auth';
 import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, getFirestore, runTransaction, serverTimestamp, setDoc, setLogLevel, Timestamp,
@@ -111,7 +111,8 @@ export function connect(config: AccountConfig) {
   return {
     cloudFor,
     onUser: (listen: (user: AccountUser | null) => void) => onAuthStateChanged(auth, user => listen(user && describe(user))),
-    logIn: async (token: string) => describe((await signInWithCredential(auth, GoogleAuthProvider.credential(token))).user),
+    logIn: async (idToken: string, rawNonce: string) => describe((await signInWithCredential(auth,
+      new OAuthProvider('google.com').credential({ idToken, rawNonce }))).user),
     logOut: () => signOut(auth),
   };
 }

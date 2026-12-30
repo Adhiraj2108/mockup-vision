@@ -11,6 +11,7 @@ import { takeReturn } from './account/login';
 import { startAccount } from './store/useAccount';
 
 if (accountConfig) document.documentElement.dataset.accounts = '';
+// The token leaves the address bar before this returns. Checking it finishes later.
 const login = takeReturn(accountConfig?.clientId);
 
 installDesignTokens();
@@ -21,4 +22,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-void startAccount(login);
+void login.then(startAccount);
