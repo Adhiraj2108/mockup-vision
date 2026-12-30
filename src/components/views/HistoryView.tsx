@@ -10,7 +10,6 @@ import { Icon } from '../Icons';
 import { ExportPopover } from '../studio/ExportPopover';
 import { IconButton, PillButton } from '../ui/Controls';
 import { LoadingView } from '../ui/DeferredView';
-import { Wordmark } from '../Wordmark';
 
 /** The export menu can rename a mockup. Show it in the list while typing. */
 function useName(item: HistoryItem) {
@@ -63,15 +62,13 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
       </IconButton>
     </div>
     <div ref={scroller} className="history-scroll" onScroll={e => useHistory.setState({ scrollTop: e.currentTarget.scrollTop })}>
-      <h2 className="history-title font-display">History</h2>
       {pendingSelection && <PillButton size="compact" className="history-resume" onClick={onResumeSelection}>Resume last previews</PillButton>}
       {groups.map(group => <section key={group.label}>
         <h3 className="font-display ui-type-choice">{group.label}</h3>
         <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
       </section>)}
-      {items?.length === 0 && <div className="history-empty">
+      {items?.length === 0 && <div>
         <h3 className="font-display ui-type-title">No mockups yet</h3>
-        <p>Every mockup you create or load is kept here.</p>
       </div>}
     </div>
   </div>;
@@ -87,7 +84,7 @@ export function HistoryPreview({ mediaReady, mediaByElementId, staticBitmapsByEl
   const opening = useHistory(s => s.openingId);
   const failed = useHistory(s => !!item && s.failed.includes(item.revision));
   const exporting = useAppStore(s => s.projectId === item?.id);
-  const { goBack, setStage } = useAppStore.getState();
+  const { goBack } = useAppStore.getState();
   const picture = item?.picture;
   const mini = item && buildSceneMiniPalette(item.palette);
 
@@ -104,11 +101,9 @@ export function HistoryPreview({ mediaReady, mediaByElementId, staticBitmapsByEl
     </>}
     {(opening || (item && !picture && !failed)) && <LoadingView key={opening ?? item!.id} label={opening ? 'Opening mockup' : 'Preparing preview'} />}
     {failed && !picture && !opening && <p className="history-failed font-ui ui-type-body">No preview available. The mockup itself is saved.</p>}
-    {isMobile && <div className="history-nav" style={mini && { '--ui-track': mini.controlBg, '--ui-ink': mini.accent } as React.CSSProperties}>
+    {isMobile && <div className="history-nav" style={{ '--ui-track': mini?.controlBg ?? 'var(--ui-surface)', '--ui-ink': mini?.accent } as React.CSSProperties}>
       <IconButton onClick={goBack} aria-label="Back"><Icon name="back" /></IconButton>
-      <button type="button" aria-label="Mockup Vision" onClick={() => setStage('home')} className="font-display ui-type-body">
-        <Wordmark />
-      </button>
+      <h1 className="font-display ui-type-choice">History</h1>
     </div>}
     {exporting && <ExportPopover ready={mediaReady} loading={!mediaReady} className="right-[var(--ui-layout-controls-inset)]"
       mediaByElementId={mediaByElementId} staticBitmapsByElementId={staticBitmapsByElementId} />}
