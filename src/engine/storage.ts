@@ -117,6 +117,21 @@ export async function saveProject(id: string, project: MockupProject, { onlyIfNe
   });
 }
 
+/** Saves all of them or none, and only while History is empty. Deleted mockups still count until erased. */
+export function saveFirstProjects(projects: [id: string, project: MockupProject][]) {
+  return transact([HISTORY, PROJECTS], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const count = history.count();
+    count.onsuccess = () => {
+      if (count.result) return;
+      for (const [id, project] of projects) {
+        history.put(describeProject(id, project));
+        tx.objectStore(PROJECTS).put(cleanSession(project), id);
+      }
+    };
+  });
+}
+
 export async function listHistory(): Promise<HistoryItem[]> {
   return await transact<HistoryItem[]>([HISTORY], 'readonly', (tx, done) => {
     const all = tx.objectStore(HISTORY).getAll();

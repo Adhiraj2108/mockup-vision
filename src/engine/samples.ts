@@ -1,7 +1,7 @@
-import type { ArtworkMedia } from '../types/mockup';
+import type { ArtworkMedia, MockupProject } from '../types/mockup';
 import { importMockupProject } from './mockupArchive';
 import { releaseSceneUrls } from './project';
-import { listHistory, saveProject } from './storage';
+import { listHistory, saveFirstProjects } from './storage';
 
 export const SAMPLES = ['alder', 'sunday', 'harbour'];
 const SEEN_KEY = 'mockup_vision_samples';
@@ -22,6 +22,7 @@ async function add() {
     if (!(await listHistory()).length) {
       const [template, ...artwork] = await Promise.all(
         [load('notebook.mckp'), ...SAMPLES.map(name => load(`art-${name}.webp`))]);
+      const samples: [string, MockupProject][] = [];
       for (const [i, blob] of artwork.entries()) {
         const project = await importMockupProject(template);
         const [scene] = project.scenes;
@@ -34,9 +35,11 @@ async function add() {
           { id: crypto.randomUUID(), media, x: .5, y: .5, width: 75 / 73, height: 1, rotation: 0, opacity: 1 },
         ];
         scene.createdAt = new Date(Date.now() - i).toISOString();
-        // Fixed ids keep one entry each if two tabs start at once.
-        await saveProject(`sample-${SAMPLES[i]}`, project, { latest: false });
+        samples.push([`sample-${SAMPLES[i]}`, project]);
       }
+      // Another tab may have finished while this one was downloading.
+      if (localStorage.getItem(SEEN_KEY)) return;
+      await saveFirstProjects(samples);
     }
     localStorage.setItem(SEEN_KEY, '1');
   } catch {
