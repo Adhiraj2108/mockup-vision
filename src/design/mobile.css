@@ -261,7 +261,6 @@ body:has(.tray-root .studio-layers) .studio-tray::after {
     padding: 28px var(--ui-layout-mobile-gutter) calc(var(--ui-space-10) + env(safe-area-inset-bottom, 0px));
     mask-image: none;
   }
-  .history-title { margin-bottom: 28px; font-size: var(--ui-type-choice-size); line-height: 1; }
   .history-frame {
     top: calc(50% + env(safe-area-inset-top, 0px) / 2 + var(--ui-space-8));
     width: min(100cqw - 64px, (100cqh - 92px - env(safe-area-inset-top, 0px)) * var(--ratio));

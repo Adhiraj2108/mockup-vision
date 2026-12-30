@@ -619,7 +619,7 @@
 }
 .history-scroll {
   position: absolute;
-  inset: 132px 0 0;
+  inset: 96px 0 0;
   overflow-y: auto;
   padding: var(--ui-space-4) var(--ui-layout-wordmark-left) 112px;
   container-type: inline-size;
@@ -627,17 +627,9 @@
   scrollbar-color: var(--ui-track) transparent;
   mask-image: linear-gradient(transparent, #000 var(--ui-space-4) calc(100% - 104px), transparent calc(100% - var(--ui-space-6)));
 }
-.history-title {
-  margin-bottom: var(--ui-space-8);
-  color: white;
-  font-size: var(--ui-type-wordmark-size);
-  line-height: var(--ui-type-wordmark-leading);
-  letter-spacing: var(--ui-type-wordmark-tracking);
-}
 .history-resume { margin-bottom: var(--ui-space-8); }
 .history section + section { margin-top: var(--ui-space-10); }
 .history h3 { margin-bottom: var(--ui-space-4); color: white; }
-.history-empty { color: var(--ui-color-muted); }
 .history-photo {
   overflow: hidden;
   border-radius: var(--ui-radius-canvas);
@@ -725,5 +717,4 @@
   gap: var(--ui-space-2);
   color: var(--ui-ink);
 }
-.history-nav > button:last-child { text-align: start; line-height: .92; }
 .history-nav > .ui-pill { border-width: 0; }

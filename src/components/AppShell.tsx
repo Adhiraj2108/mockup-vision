@@ -650,8 +650,8 @@ export const AppShell: React.FC = () => {
                 stage !== 'initial_load' && stage !== 'home' ? 'cursor-pointer' : ''
               }`}
             >
-              <h1 aria-label="Mockup Vision" className="font-display font-normal ui-type-brand">
-                <Wordmark />
+              <h1 aria-label={stage === 'history' ? 'History' : 'Mockup Vision'} className="font-display font-normal ui-type-brand">
+                {stage === 'history' ? 'History' : <Wordmark />}
               </h1>
             </motion.div>
           )}
