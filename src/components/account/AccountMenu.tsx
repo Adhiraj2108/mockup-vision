@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { AccountUser } from '../../account/cloud';
 import type { SceneMiniPalette } from '../../engine/paletteUtils';
 import { logIn, logOut, useAccount, type SyncState } from '../../store/useAccount';
 import type { AppStage } from '../../types/mockup';
@@ -21,11 +22,14 @@ function syncLine(sync: SyncState) {
   return { icon: 'info', text: sync.kind === 'offline' ? 'Offline. Changes are saved here' : 'Some mockups could not sync. Trying again soon' } as const;
 }
 
-function Photo({ url, className }: { url: string; className?: string }) {
+/** Without a photo Google shows the first letter of the name, so this does too. */
+function Photo({ user }: { user: AccountUser }) {
   const [broken, setBroken] = useState('');
-  return url && broken !== url
-    ? <img className={className} src={url} alt="" referrerPolicy="no-referrer" onError={() => setBroken(url)} />
-    : <Icon name="account" />;
+  const [letter] = (user.name || user.email).trim().toUpperCase();
+  if (user.photo && broken !== user.photo) {
+    return <img src={user.photo} alt="" referrerPolicy="no-referrer" onError={() => setBroken(user.photo)} />;
+  }
+  return letter ? <span className="account-letter font-display ui-type-choice" aria-hidden="true">{letter}</span> : <Icon name="account" />;
 }
 
 export function AccountMenu({ stage, palette }: { stage: AppStage; palette: SceneMiniPalette | null }) {
@@ -43,7 +47,7 @@ export function AccountMenu({ stage, palette }: { stage: AppStage; palette: Scen
     <IconButton className="account-button" tone={palette || stage === 'history' ? undefined : 'light'} active={open && !user}
       style={disc as React.CSSProperties} aria-label={label} title={label} aria-busy={status === 'starting'}
       aria-haspopup="dialog" aria-expanded={open} disabled={status === 'starting'} onClick={() => open ? close() : set({ open: true })}>
-      {user ? <Photo url={user.photo} /> : <Icon name="account" />}
+      {user ? <Photo user={user} /> : <Icon name="account" />}
     </IconButton>
     <ResponsivePanel open={open && status !== 'starting'} onDismiss={close} busy={working} label="Account" palette={palette ?? undefined} trayClassName="account-panel"
       desktop={{ portal: true, backdrop: 'fixed inset-0 z-[75]',
@@ -59,7 +63,7 @@ export function AccountMenu({ stage, palette }: { stage: AppStage; palette: Scen
         </PillButton>
       </>}
       {user && !leaving && <>
-        <div className="account-who"><span className="account-photo"><Photo url={user.photo} /></span>
+        <div className="account-who"><span className="account-photo"><Photo user={user} /></span>
           <div>{user.name && <h2 className="font-display ui-type-choice">{user.name}</h2>}<p className="ui-type-body">{user.email}</p></div></div>
         <div className="account-sync ui-type-body" role="status"><Icon name={line.icon} size="inline" />{line.text}</div>
         <PillButton onClick={() => set({ leaving: true })}>Log out</PillButton>
