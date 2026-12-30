@@ -4,6 +4,7 @@ import { releaseSceneUrls, restoreProjectUrls } from '../engine/project';
 import {
   adoptLastSession, eraseDeleted, hasPendingSelection, listHistory, loadProject, saveHistoryPicture, setHistoryDeleted,
 } from '../engine/storage';
+import { requestSync, signedIn } from './useAccount';
 import { ACTION_NOTICE_MS, notify } from './useNotificationStore';
 import { beginLoad, flushHistory, useAppStore } from './useAppStore';
 
@@ -68,7 +69,7 @@ export async function refreshHistory() {
   await flushHistory();
   try {
     await adoptLastSession().catch(() => notify('The last mockup from an earlier version could not be added to History.', 'error'));
-    await eraseDeleted(Date.now() - 2 * ACTION_NOTICE_MS);
+    await eraseDeleted(Date.now() - 2 * ACTION_NOTICE_MS, signedIn());
     const [items, pendingSelection] = await Promise.all([listHistory(), hasPendingSelection()]);
     useHistory.setState({ pendingSelection, failed: [] });
     show(items);
@@ -77,6 +78,13 @@ export async function refreshHistory() {
     notify('This browser does not allow History. Download your mockups to keep them.', 'error');
     return;
   }
+  void renderPictures();
+  requestSync();
+}
+
+/** The account changed the stored list. */
+export async function reloadHistory() {
+  show(await listHistory());
   void renderPictures();
 }
 
@@ -100,6 +108,7 @@ async function renderPictures() {
         useHistory.setState(s => ({ failed: [...s.failed, next.revision] }));
       }
       show(await listHistory());
+      requestSync();
     }
   } catch {
     // The next visit tries again.
@@ -150,7 +159,7 @@ export async function deleteHistoryItem(id: string) {
     notify('Could not delete this mockup. Try again.', 'error');
     return;
   }
-  const timer = window.setTimeout(() => void eraseDeleted(Date.now() - ACTION_NOTICE_MS).catch(() => {}), ACTION_NOTICE_MS + 500);
+  const timer = window.setTimeout(() => void eraseDeleted(Date.now() - ACTION_NOTICE_MS, signedIn()).then(() => requestSync()).catch(() => {}), ACTION_NOTICE_MS + 500);
   notify('Mockup deleted', 'info', { label: 'Undo', run: () => {
     window.clearTimeout(timer);
     void setHistoryDeleted(id, false).then(listHistory).then(found => {

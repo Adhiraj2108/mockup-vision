@@ -15,6 +15,12 @@ export interface HistoryItem {
   picture?: HistoryPicture;
   /** Hidden while Undo is available, then erased. */
   deletedAt?: number;
+  /** The account's revision this copy came from. Missing while the mockup exists only in this browser. */
+  synced?: string;
+  /** Erased here, but the account does not know yet. Only this record is left. */
+  erased?: boolean;
+  /** Saved more than once. Sample mockups join the account only after an edit. */
+  edited?: boolean;
 }
 
 export interface HistoryPicture {
@@ -36,6 +42,8 @@ export function describeProject(id: string, project: MockupProject, previous?: H
     revision: crypto.randomUUID(),
     sceneIds: project.scenes.map(s => s.id),
     picture: previous?.picture,
+    synced: previous?.synced,
+    edited: !!previous,
   };
 }
 

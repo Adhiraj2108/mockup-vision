@@ -11,6 +11,7 @@ import {
 import { Icon } from '../Icons';
 import { MATCH_CUT_IN } from '../motionConfig';
 import { ExportPopover } from '../studio/ExportPopover';
+import { accountsAvailable } from '../../store/useAccount';
 import { IconButton, PillButton } from '../ui/Controls';
 import { LoadingView } from '../ui/DeferredView';
 
@@ -116,7 +117,7 @@ export function HistoryPreview({ mediaReady, mediaByElementId, staticBitmapsByEl
       <IconButton onClick={goBack} aria-label="Back"><Icon name="back" /></IconButton>
       <h1 className="font-display ui-type-choice">History</h1>
     </div>}
-    {exporting && <ExportPopover ready={mediaReady} loading={!mediaReady} className="right-[var(--ui-layout-controls-inset)]"
+    {exporting && <ExportPopover ready={mediaReady} loading={!mediaReady} className={accountsAvailable ? 'right-[var(--ui-layout-controls-popover)]' : 'right-[var(--ui-layout-controls-inset)]'}
       mediaByElementId={mediaByElementId} staticBitmapsByElementId={staticBitmapsByElementId} />}
   </div>;
 }

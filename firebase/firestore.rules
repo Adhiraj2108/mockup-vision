@@ -1,0 +1,28 @@
+rules_version = '2';
+// Replace OWNER_EMAIL in the Firebase console, never in this file. Everything not allowed here is refused.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email == 'OWNER_EMAIL'
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    match /accounts/{uid}/mockups/{id} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && request.resource.data.deletedAt == null;
+      allow update: if owner(uid)
+        // The 30 days before a deleted mockup is erased start on Google's clock.
+        && (request.resource.data.deletedAt == null
+          || request.resource.data.deletedAt == request.time
+          || request.resource.data.deletedAt == resource.data.deletedAt);
+      allow delete: if owner(uid)
+        && resource.data.deletedAt != null
+        && resource.data.deletedAt < request.time - duration.value(30, 'd');
+    }
+    match /accounts/{uid}/state/{id} {
+      allow read, write: if owner(uid);
+    }
+  }
+}
