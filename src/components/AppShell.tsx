@@ -64,8 +64,8 @@ const STUDIO_RAIL = 41.1;
 /** Title sizes on Home and on every page after it. */
 const HOME_TITLE = .525;
 const PAGE_TITLE = .145;
-/** "Mockups.Ink" becomes "History" once 70% of the way down. */
-const HISTORY_TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
+/** "Mockups.Ink" becomes "History" or "Edit" once 70% of the way down. */
+const TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
 
 const StudioBoard = deferredView(() => import('./studio/StudioBoard').then(m => m.StudioBoard), 'Loading preview');
 const SelectVariationView = deferredView(() => import('./views/SelectVariationView').then(m => m.SelectVariationView), 'Loading variations');
@@ -638,7 +638,8 @@ export const AppShell: React.FC = () => {
   const wordmarkScale =
     stage === 'initial_load' ? 1 : stage === 'home' ? HOME_TITLE : PAGE_TITLE;
   // From Home, the name changes on the way down. Everywhere else the title is already small.
-  const showHistoryTitle = stage === 'history' && (titleShrunk || cut.reduced || previousStage !== 'home');
+  const pageName = stage === 'history' ? 'History' : stage === 'studio' ? 'Edit' : null;
+  const pageTitle = titleShrunk || cut.reduced || previousStage !== 'home' ? pageName : null;
   // Between History and Studio the colors change in one frame with the content, and the title carries the motion.
   const studioCut = [stage, previousStage].sort().join() === 'history,studio';
   const colorCut = studioCut && { backgroundColor: { duration: 0 }, color: { duration: 0 } };
@@ -719,7 +720,7 @@ export const AppShell: React.FC = () => {
               }}
               transition={{ ...(apiModalOpen ? DRAWER_CURVE : SNAP_LAYOUT), ...colorCut }}
               onUpdate={({ scale }) => {
-                if (stage === 'history' && !titleShrunk && Number(scale) <= HISTORY_TITLE_SWAP) setTitleShrunk(true);
+                if (pageName && !titleShrunk && Number(scale) <= TITLE_SWAP) setTitleShrunk(true);
               }}
               style={{ transformOrigin: 'top left' }}
               onClick={(e) => {
@@ -734,10 +735,10 @@ export const AppShell: React.FC = () => {
                 stage !== 'initial_load' && stage !== 'home' ? 'cursor-pointer' : ''
               }`}
             >
-              <h1 aria-label={stage === 'history' ? 'History' : 'Mockups Ink'} className="font-display font-normal ui-type-brand">
-                <motion.span key={showHistoryTitle ? 'history' : 'brand'} className="block"
+              <h1 aria-label={pageName ?? 'Mockups Ink'} className="font-display font-normal ui-type-brand">
+                <motion.span key={pageTitle ?? 'brand'} className="block"
                   initial={studioCut && !cut.reduced && { y: designTokens.motion.panel.enterOffset / PAGE_TITLE }} animate={{ y: 0 }} transition={MATCH_CUT_IN}>
-                  {showHistoryTitle ? 'History' : <Wordmark />}
+                  {pageTitle ?? <Wordmark />}
                 </motion.span>
               </h1>
             </motion.div>
