@@ -13,6 +13,7 @@ import {
   loadVideoMetadata,
 } from '../engine/imageUtils';
 import { createFittedCanvasElement } from '../engine/gpu/SurfaceCompositor';
+import { hasVideo } from '../engine/gpu/exportPlan';
 import { ExampleStack } from './views/ExampleStack';
 import { HomeView } from './views/HomeView';
 import { CreateView } from './views/CreateView';
@@ -98,6 +99,8 @@ export const AppShell: React.FC = () => {
   const projectKey = useAppStore((s) => s.projectRevision);
   const pending3D = useAppStore(s => s.pendingLoad?.geometryMode === 'multi_face_3d');
   const studioPalette = scenePalette ? buildSceneMiniPalette(scenePalette) : null;
+  // History decodes flat artwork before it opens Studio. 3D and video still wait for their media.
+  const artworkDecoded = useAppStore(s => !!s.openingPicture && !!s.scene && s.scene.geometryMode !== 'multi_face_3d' && !hasVideo(s.scene));
   const historyPalette = useHistory(s => s.items?.find(item => item.id === s.selectedId)?.palette);
 
   useEffect(() => {
@@ -512,7 +515,6 @@ export const AppShell: React.FC = () => {
       case 'initial_load':
         return '100%';
       case 'home':
-      case 'history':
         return '56.5%';
       case 'create':
       case 'load':
@@ -526,6 +528,8 @@ export const AppShell: React.FC = () => {
         const pct = 30 + (p / 100) * (end - 30);
         return `${pct.toFixed(1)}%`;
       }
+      // Opening a mockup moves nothing: Studio's start blocks the page, so a sliding divider would freeze.
+      case 'history':
       case 'studio':
         return `${STUDIO_RAIL}%`;
     }
@@ -579,6 +583,9 @@ export const AppShell: React.FC = () => {
     stage === 'initial_load' ? 1 : stage === 'home' ? HOME_TITLE : PAGE_TITLE;
   // From Home, the name changes on the way down. Everywhere else the title is already small.
   const showHistoryTitle = stage === 'history' && (titleShrunk || cut.reduced || previousStage !== 'home');
+  // Between History and Studio the colors change in one frame with the content, and the title carries the motion.
+  const studioCut = [stage, previousStage].sort().join() === 'history,studio';
+  const colorCut = studioCut && { backgroundColor: { duration: 0 }, color: { duration: 0 } };
 
   const railTitle = (() => {
     if (stage === 'create') return 'Create';
@@ -593,7 +600,10 @@ export const AppShell: React.FC = () => {
 
   const isMobileStudio = isMobile && stage === 'studio' && hasScene;
   const isMobileHistory = isMobile && stage === 'history';
+  // Each side is laid out at its final width, so nothing inside resizes while the divider moves.
+  const railWidth = isMobile ? undefined : `${STUDIO_RAIL}vw`;
   const studioWidth = isMobile ? undefined : `calc(100vw - ${STUDIO_RAIL}vw)`;
+  const compactBack = stage === 'studio' || stage === 'history';
   const controlsY = apiModalOpen && !isMobile ? `calc(-1 * ${API_SHEET_HEIGHT})` : '0px';
   // Finish widening the workspace at the Home cut so the prompt keeps its line breaks.
   const splitCut = !isMobile && (stage === 'create' || stage === 'load');
@@ -632,7 +642,7 @@ export const AppShell: React.FC = () => {
                   backgroundColor: leftBgColor,
                 }
           }
-          transition={panelTransition}
+          transition={{ ...panelTransition, ...colorCut }}
           onClick={() => {
             if (stage === 'initial_load') setStage('home');
           }}
@@ -654,7 +664,7 @@ export const AppShell: React.FC = () => {
                 scale: wordmarkScale,
                 color: wordmarkColor,
               }}
-              transition={apiModalOpen ? DRAWER_CURVE : splitCut ? panelTransition : SNAP_WORDMARK}
+              transition={{ ...(apiModalOpen ? DRAWER_CURVE : splitCut ? panelTransition : SNAP_WORDMARK), ...colorCut }}
               onUpdate={({ scale }) => {
                 if (stage === 'history' && !titleShrunk && Number(scale) <= HISTORY_TITLE_SWAP) setTitleShrunk(true);
               }}
@@ -672,7 +682,10 @@ export const AppShell: React.FC = () => {
               }`}
             >
               <h1 aria-label={stage === 'history' ? 'History' : 'Mockups Ink'} className="font-display font-normal ui-type-brand">
-                {showHistoryTitle ? 'History' : <Wordmark />}
+                <motion.span key={showHistoryTitle ? 'history' : 'brand'} className="block"
+                  initial={studioCut && !cut.reduced && { y: designTokens.motion.panel.enterOffset / PAGE_TITLE }} animate={{ y: 0 }} transition={MATCH_CUT_IN}>
+                  {showHistoryTitle ? 'History' : <Wordmark />}
+                </motion.span>
               </h1>
             </motion.div>
           )}
@@ -764,7 +777,11 @@ export const AppShell: React.FC = () => {
             </motion.div>
           )}
 
-          {stage === 'history' && <HistoryList onResumeSelection={() => void resumeSelection()} />}
+          {stage === 'history' && (
+            <div className="relative h-full" style={{ width: railWidth }}>
+              <HistoryList onResumeSelection={() => void resumeSelection()} />
+            </div>
+          )}
 
           {/* Studio Artwork Canvas — Desktop Left Panel OR Mobile Bottom Tray */}
           {stage === 'studio' && hasScene && (
@@ -774,9 +791,9 @@ export const AppShell: React.FC = () => {
               transition={apiModalOpen ? DRAWER_CURVE : MATCH_CUT_IN}
               className="relative flex justify-center w-full h-full"
             >
-              {mediaReady ? (
+              {mediaReady || artworkDecoded ? (
                 <LeftArtworkCanvas
-                  workspaceWidth={isMobile ? undefined : `${STUDIO_RAIL}vw`}
+                  workspaceWidth={railWidth}
                   mediaByElementId={mediaByElementIdRef.current}
                   mediaVersion={mediaVersion}
                   onAddFile={(id, f) => void handleAddFile(id, f)}
@@ -792,7 +809,7 @@ export const AppShell: React.FC = () => {
               animate={cut.reduced ? undefined : { y: controlsY, scale: 1 }}
               style={cut.reduced ? { y: controlsY } : undefined}
               transition={{ y: DRAWER_CURVE, scale: SNAP_LAYOUT }}
-              className={`absolute bottom-[var(--ui-layout-controls-inset)] left-[var(--ui-layout-wordmark-left)] z-[45] flex items-center ${stage === 'home' ? 'home-tools' : stage === 'studio' ? 'studio-nav gap-[var(--ui-space-1)]' : 'gap-[var(--ui-space-3)]'}`}
+              className={`absolute bottom-[var(--ui-layout-controls-inset)] left-[var(--ui-layout-wordmark-left)] z-[45] flex items-center ${stage === 'home' ? 'home-tools' : compactBack ? 'studio-nav gap-[var(--ui-space-1)]' : 'gap-[var(--ui-space-3)]'}`}
             >
               {stage === 'home' ? (
                 <>
@@ -835,6 +852,8 @@ export const AppShell: React.FC = () => {
                   <motion.button
                     layoutId="bottom-left-pill"
                     layoutDependency={stage}
+                    // Shrinking into the compact size would run over the button beside it.
+                    transition={compactBack ? { layout: { duration: 0 } } : undefined}
                     onClick={goBack}
                     aria-label="Back"
                     title="Back"
@@ -846,9 +865,9 @@ export const AppShell: React.FC = () => {
                           : stage === 'history' ? '#393838' : 'rgba(255,255,255,0.10)',
                       color: stage === 'studio' && studioPalette ? studioPalette.accent : '#ffffff',
                     }}
-                    className={stage === 'studio' ? 'btn-tactile ui-tool' : 'btn-tactile w-[var(--ui-control-trigger)] h-[var(--ui-control-trigger)] rounded-full flex items-center justify-center cursor-pointer'}
+                    className={compactBack ? 'btn-tactile ui-tool' : 'btn-tactile w-[var(--ui-control-trigger)] h-[var(--ui-control-trigger)] rounded-full flex items-center justify-center cursor-pointer'}
                   >
-                    <Icon name="back" size={stage === 'studio' ? 'regular' : 'trigger'} />
+                    <Icon name="back" size={compactBack ? 'regular' : 'trigger'} />
                   </motion.button>
 
                   {/* Canvas dimensions and sample image */}
@@ -894,9 +913,11 @@ export const AppShell: React.FC = () => {
           <AnimatePresence mode="wait" initial={false}>
             {stage === 'home' && <HomeView key="home" {...fileLoader} />}
             {stage === 'history' && (
-              <HistoryPreview key="history" mediaReady={mediaReady}
-                mediaByElementId={mediaByElementIdRef.current}
-                staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
+              <div key="history" className="absolute inset-y-0 right-0 w-full" style={{ width: studioWidth }}>
+                <HistoryPreview mediaReady={mediaReady}
+                  mediaByElementId={mediaByElementIdRef.current}
+                  staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
+              </div>
             )}
             {stage === 'create' && <CreateView key="create" draftRef={createDraft} />}
             {stage === 'load' && <LoadView key="load" {...fileLoader} />}

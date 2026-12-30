@@ -175,7 +175,7 @@ interface AppState {
   /** Opened unchanged from a file. Skip a second entry until the first edit. */
   openedFile: boolean;
   /** The finished picture stands in for the opening passes when a mockup comes from History. */
-  openingPicture: string | null;
+  openingPicture: { full: string; thumb: string } | null;
 
   // Ephemeral identities stay out of the saved project and GPU lifecycle.
   editRevision: symbol;
@@ -212,7 +212,7 @@ interface AppState {
   openProjectInStudio: (project: MockupProject, opts?: {
     markUnsaved?: boolean; previewOnly?: boolean;
     /** From History. `exporting` loads the project behind the export menu without leaving the list. */
-    history?: { id: string; picture: string | null; exporting?: boolean };
+    history?: { id: string; picture: { full: string; thumb: string } | null; exporting?: boolean };
   }) => void;
   selectScene: (id: string) => void;
   deleteScene: (id: string) => void;

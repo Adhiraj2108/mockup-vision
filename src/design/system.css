@@ -625,6 +625,8 @@
   width: calc(var(--ui-control-compact) + 2 * var(--rim));
   height: calc(var(--ui-control-compact) + 2 * var(--rim));
   border-width: var(--rim);
+  /* The list changes in one frame, so the highlight does too. */
+  transition-property: transform;
 }
 .history-switch > .ui-pill::before { content: ''; position: absolute; inset: -6px; }
 .history-switch > .ui-pill:first-child::before { right: calc(-1 * var(--rim)); }
@@ -666,7 +668,7 @@
 
 .history[data-view="grid"] ul { display: grid; gap: 28px var(--ui-space-4); }
 @container (width >= 260px) { .history[data-view="grid"] ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (width >= 600px) { .history[data-view="grid"] ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (width >= 440px) { .history[data-view="grid"] ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .history[data-view="grid"] .history-item { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--ui-space-2); }
 .history[data-view="grid"] .history-photo { grid-column: 1 / -1; aspect-ratio: 4 / 5; }
 .history[data-view="grid"] [data-selected] .history-photo { outline: 2px solid var(--ui-ink); outline-offset: 3px; }
@@ -699,10 +701,12 @@
 .history-preview { position: absolute; inset: 0; overflow: hidden; container-type: size; }
 .history-backdrop {
   position: absolute;
-  inset: -10%;
-  width: 120%;
+  /* Same as the Studio backdrop, which takes over this picture. */
+  inset: -18%;
+  width: 136%;
   max-width: none;
-  height: 120%;
+  height: 136%;
+  scale: 1.1;
   object-fit: cover;
   filter: blur(var(--ui-space-12));
   opacity: .3;

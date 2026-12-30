@@ -149,7 +149,9 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
   const previewFailed = currentPreview && (ready.failed || Boolean(
     scene.transparentBg && ready.failedMask && ready.failedMask === scene.layers.objectMaskBlob
   ));
-  const [backdrop, setBackdrop] = useState<{ master: Blob; url: string } | null>(null);
+  // From History, keep its blurred picture so the background never changes.
+  const [backdrop, setBackdrop] = useState<{ master: Blob; url: string } | null>(
+    () => scene && openingPicture ? { master: scene.layers.masterBlob, url: openingPicture.thumb } : null);
   const backdropUrl = backdrop?.master === scene?.layers.masterBlob ? backdrop?.url : undefined;
   const [cropMenuOpen, setCropMenuOpen] = useState(false);
   const cropWheel = useRef({ time: -Infinity, gesture: Symbol() });
@@ -204,6 +206,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
       setBackdrop(null);
       return;
     }
+    if (backdropUrl) return;
     let disposed = false;
     let createdUrl: string | null = null;
     void createAmbientBackdropUrl(scene.layers.masterBlob, 128).then((url) => {
@@ -1080,10 +1083,10 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
           src={backdropUrl}
           alt=""
           aria-hidden
-          decoding="async"
-          initial={{ scale: 1.18 }}
+          decoding="sync"
+          initial={!openingPicture && { scale: 1.18 }}
           animate={{ scale: 1.1, transition: MATCH_CUT_IN }}
-          className="pointer-events-none absolute inset-[-18%] w-[136%] h-[136%] object-cover opacity-30 blur-[48px]"
+          className="pointer-events-none absolute inset-[-18%] w-[136%] max-w-none h-[136%] object-cover opacity-30 blur-[48px]"
         />
       )}
 
@@ -1139,7 +1142,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
             />
 
             {openingPicture
-              ? !gpuReady && !previewFailed && <img src={openingPicture} alt="" className="absolute inset-0 size-full object-cover" />
+              ? !gpuReady && !previewFailed && <img src={openingPicture.full} alt="" className="absolute inset-0 size-full object-cover" />
               : <OpeningPasses key={projectRevision} scene={scene} ready={gpuReady}
                   interrupted={!!previewFailed || !!debugView || layersViewOpen || editPinsMode || zoomOn || scene.crop.active} />}
             {(debugView>=7 || !available) &&
@@ -1491,7 +1494,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
           data-tip="Zoom"
           active={zoomOn}
           aria-pressed={zoomOn}
-          disabled={!gpuReady}
+          disabled={!!previewFailed}
           onClick={() => {
             if (scene.crop.active) updateCrop({ active: false });
             if (editPinsMode) setEditPinsMode(false);
