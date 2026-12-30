@@ -129,27 +129,6 @@ export async function decodeArtworkImage(
 }
 
 /**
- * Generates a tiny 128px pre-downscaled ambient backdrop Blob URL so CSS blur never
- * forces the browser compositor to Gaussian-blur a 4K/8K image on every frame!
- */
-export async function createAmbientBackdropUrl(sourceBlob: Blob, maxDim = 128): Promise<string> {
-  const bmp = await createImageBitmap(sourceBlob);
-  try {
-    const s = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-    const w = Math.max(8, Math.round(bmp.width * s));
-    const h = Math.max(8, Math.round(bmp.height * s));
-    const canvas = new OffscreenCanvas(w, h);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return URL.createObjectURL(sourceBlob);
-    ctx.drawImage(bmp, 0, 0, w, h);
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.78 });
-    return URL.createObjectURL(blob);
-  } finally {
-    bmp.close();
-  }
-}
-
-/**
  * Decodes ANY image Blob — including vector SVGs (`image/svg+xml`) which Chromium's
  * `createImageBitmap(blob)` rejects natively — into a crisp high-res ImageBitmap.
  */

@@ -175,7 +175,7 @@ interface AppState {
   /** Opened unchanged from a file. Skip a second entry until the first edit. */
   openedFile: boolean;
   /** The finished picture stands in for the opening passes when a mockup comes from History. */
-  openingPicture: string | null;
+  openingPicture: { full: string; thumb: HTMLImageElement } | null;
 
   // Ephemeral identities stay out of the saved project and GPU lifecycle.
   editRevision: symbol;
@@ -212,7 +212,7 @@ interface AppState {
   openProjectInStudio: (project: MockupProject, opts?: {
     markUnsaved?: boolean; previewOnly?: boolean;
     /** From History. `exporting` loads the project behind the export menu without leaving the list. */
-    history?: { id: string; picture: string | null; exporting?: boolean };
+    history?: { id: string; picture: AppState['openingPicture']; exporting?: boolean };
   }) => void;
   selectScene: (id: string) => void;
   deleteScene: (id: string) => void;
@@ -233,7 +233,8 @@ interface AppState {
   }) => void;
 
   // Canvas Object & History actions
-  addCanvasElement: (surfaceId: number, element: CanvasElement) => void;
+  /** `replaceId` swaps an element in place instead of adding a layer. */
+  addCanvasElement: (surfaceId: number, element: CanvasElement, replaceId?: string) => void;
   updateCanvasElement: (
     surfaceId: number,
     elementId: string,
@@ -593,7 +594,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
 
   },
-  addCanvasElement: (surfaceId, element) =>
+  addCanvasElement: (surfaceId, element, replaceId) =>
     set((s) => {
       if (!s.scene?.surfaces.some(surface => surface.id === surfaceId)) return s;
       return {
@@ -605,8 +606,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...s.scene,
           surfaces: s.scene.surfaces.map((surf) => {
             if (surf.id !== surfaceId) return surf;
-            const elements = [...surf.elements, element];
-            return { ...surf, elements, media: element.media };
+            const elements = surf.elements.some(el => el.id === replaceId)
+              ? surf.elements.map(el => el.id === replaceId ? element : el) : [...surf.elements, element];
+            return { ...surf, elements, media: elements.at(-1)!.media };
           }),
         },
       };
@@ -927,7 +929,14 @@ function queueSave(state: AppState) {
   cacheTimer = window.setTimeout(flushHistory, 800);
 }
 
+let stageChangedAt = 0;
+/** Resolves once the screen has stayed the same for a moment, so heavy work never starts during a slide. */
+export async function stageSettled() {
+  for (let left; (left = stageChangedAt + 500 - performance.now()) > 0;) await new Promise(resolve => window.setTimeout(resolve, left));
+}
+
 useAppStore.subscribe((state, previous) => {
+  if (state.stage !== previous.stage) stageChangedAt = performance.now();
   // Never drop the last edits of a project that is being replaced or left.
   if ((queued && queued.id !== state.projectId) || (previous.stage === 'studio' && state.stage !== 'studio')) void flushHistory();
   // An example becomes a mockup with its first edit. Opening from History changes nothing.

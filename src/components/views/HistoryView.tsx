@@ -1,17 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { designTokens } from '../../design/tokens';
 import { groupHistory, type HistoryItem } from '../../engine/history';
 import { buildSceneMiniPalette } from '../../engine/paletteUtils';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useAppStore } from '../../store/useAppStore';
 import {
-  deleteHistoryItem, openHistoryItem, pictureUrl, selectHistoryItem, setHistoryView, useHistory,
+  deleteHistoryItem, openHistoryItem, pictureImage, selectHistoryItem, setHistoryView, useHistory,
 } from '../../store/useHistory';
 import { Icon } from '../Icons';
-import { MATCH_CUT_IN } from '../motionConfig';
+import { MATCH_CUT_IN, useMatchCut } from '../motionConfig';
 import { ExportPopover } from '../studio/ExportPopover';
 import { accountsAvailable } from '../../store/useAccount';
+import { Backdrop } from '../ui/Backdrop';
 import { IconButton, PillButton } from '../ui/Controls';
 import { LoadingView } from '../ui/DeferredView';
 
@@ -33,7 +34,7 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
     onPointerEnter={e => { if (e.pointerType !== 'touch' && !useAppStore.getState().exportOpen) selectHistoryItem(item.id); }}
     onFocus={e => { if (e.target.matches(':focus-visible')) selectHistoryItem(item.id); }}>
     <div className="history-photo" data-transparent={item.transparent || undefined} onClick={open}>
-      {picture && <img src={pictureUrl(picture.thumb)} alt="" draggable={false} loading="lazy" />}
+      {picture && <img src={pictureImage(picture.thumb).src} alt="" draggable={false} decoding="sync" />}
     </div>
     <button type="button" className="history-name" title={name} aria-label={`Open ${name}`} onClick={open}>
       <span>{name}</span>
@@ -49,20 +50,23 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
 
 // The Home title shrinks into this page's heading. Show the list once it has cleared the space.
 const after = (delay: number) => ({ ...MATCH_CUT_IN, delay, opacity: { delay, duration: .01 } });
-const AFTER_TITLE = after(.12);
-const EMPTY_LINE = after(1.12);
+const AFTER_TITLE = after(.08);
+const EMPTY_LINE = after(1.08);
 
 export function HistoryList({ onResumeSelection }: { onResumeSelection: () => void }) {
   const fromHome = useAppStore(s => s.previousStage === 'home');
   const isMobile = useIsMobile();
-  const reduced = useReducedMotion();
-  const wait = fromHome && !isMobile && !reduced;
+  const cut = useMatchCut();
+  const wait = fromHome && !isMobile && !cut.reduced;
   const { items, selectedId, view, pendingSelection } = useHistory();
   const groups = useMemo(() => groupHistory(items ?? []), [items]);
   const scroller = useRef<HTMLDivElement>(null);
   const loaded = items !== null;
   // Deleting the last mockup shows the line right away.
   const [openedEmpty] = useState(!items?.length);
+  // From Home the whole list already slides in.
+  const settled = useRef(!wait);
+  useEffect(() => { settled.current = true; }, []);
   const start = { y: designTokens.motion.panel.enterOffset, opacity: 0 };
   useLayoutEffect(() => {
     if (loaded) scroller.current!.scrollTop = useHistory.getState().scrollTop;
@@ -80,10 +84,12 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
     <motion.div ref={scroller} initial={wait && start} animate={{ y: 0, opacity: 1 }} transition={AFTER_TITLE}
       className="history-scroll" onScroll={e => useHistory.setState({ scrollTop: e.currentTarget.scrollTop })}>
       {pendingSelection && <PillButton size="compact" className="history-resume" onClick={onResumeSelection}>Resume last previews</PillButton>}
-      {groups.map(group => <section key={group.label}>
-        <h3 className="font-display ui-type-choice">{group.label}</h3>
-        <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
-      </section>)}
+      <motion.div key={view} {...cut.label} initial={settled.current && cut.label.initial}>
+        {groups.map(group => <section key={group.label}>
+          <h3 className="font-display ui-type-choice">{group.label}</h3>
+          <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
+        </section>)}
+      </motion.div>
       {items?.length === 0 && <motion.div initial={wait && openedEmpty && start} animate={{ y: 0, opacity: 1 }} transition={EMPTY_LINE}>
         <h3 className="history-empty font-display ui-type-title">No mockups yet</h3>
       </motion.div>}
@@ -107,13 +113,13 @@ export function HistoryPreview({ mediaReady, mediaByElementId, staticBitmapsByEl
 
   return <div className="history-preview">
     {picture && <>
-      <img className="history-backdrop" src={pictureUrl(picture.thumb)} alt="" aria-hidden />
+      <Backdrop picture={pictureImage(picture.thumb)} />
       {/* The card has already decoded the small picture, so it shows at once while the sharp one loads over it. */}
       <div className="history-frame" data-transparent={item.transparent || undefined}
         style={{ '--ratio': picture.width / picture.height } as React.CSSProperties}
         onClick={() => void openHistoryItem(item.id)}>
-        <img src={pictureUrl(picture.thumb)} alt="" draggable={false} />
-        <img key={picture.revision} src={pictureUrl(picture.full)} alt={item.name} draggable={false} />
+        <img src={pictureImage(picture.thumb).src} alt="" draggable={false} decoding="sync" />
+        <img key={picture.revision} src={pictureImage(picture.full).src} alt={item.name} draggable={false} />
       </div>
     </>}
     {(opening || (item && !picture && !failed)) && <LoadingView key={opening ?? item!.id} label={opening ? 'Opening mockup' : 'Preparing preview'} />}

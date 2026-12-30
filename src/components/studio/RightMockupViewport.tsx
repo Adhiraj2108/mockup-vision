@@ -11,11 +11,12 @@ import { fitFrame, useStudioSize } from '../../hooks/useStudioSize';
 import { useFileDragState } from '../../hooks/useFileDragState';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppStore } from '../../store/useAppStore';
-import { MockupGpuRenderer } from '../../engine/gpu/MockupRenderer';
+import type { MockupGpuRenderer } from '../../engine/gpu/MockupRenderer';
+import { discardStudioRenderer, studioCanvas, studioRenderer } from '../../engine/gpu/studioRenderer';
 import { renderSurfaceElementsToCanvas } from '../../engine/gpu/SurfaceCompositor';
 import { triggerBrowserDownload } from '../../engine/gpu/exporter';
 import { hasVideo } from '../../engine/gpu/exportPlan';
-import { artworkFiles, createAmbientBackdropUrl, isArtworkDrag, rgbaToBlob } from '../../engine/imageUtils';
+import { artworkFiles, isArtworkDrag, rgbaToBlob } from '../../engine/imageUtils';
 import { getSceneControlShades } from '../../engine/paletteUtils';
 import { getActiveSceneViewRect } from '../../engine/cutoutUtils';
 import { useIsMobile, useTrayLayout } from '../../hooks/useIsMobile';
@@ -28,10 +29,11 @@ import { ExportPopover } from './ExportPopover';
 import { PreviewLoupe } from './PreviewLoupe';
 import { notify } from '../../store/useNotificationStore';
 import { ResponsivePanel } from '../ui/ResponsivePanel';
+import { Backdrop } from '../ui/Backdrop';
 import { PillButton, IconButton } from '../ui/Controls';
 import { OpeningPasses } from './MockupPasses';
 import { SelectionDeck, type SelectionOption } from '../SelectionDeck';
-import { MATCH_CUT_IN, SNAP_LAYOUT, SNAP_TAP, useMatchCut } from '../motionConfig';
+import { SNAP_LAYOUT, SNAP_TAP, useMatchCut } from '../motionConfig';
 import type { CanvasElement, CropState, MockupSurface, Point2D } from '../../types/mockup';
 
 type MapAction = MapJob['key'];
@@ -133,6 +135,9 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const attachCanvas = useCallback((host: HTMLDivElement | null) => {
+    canvasRef.current = host && host.appendChild(studioCanvas());
+  }, []);
   const refreshLoupe = useRef<(() => void) | null>(null);
   const frameBoxRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<MockupGpuRenderer | null>(null);
@@ -149,8 +154,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
   const previewFailed = currentPreview && (ready.failed || Boolean(
     scene.transparentBg && ready.failedMask && ready.failedMask === scene.layers.objectMaskBlob
   ));
-  const [backdrop, setBackdrop] = useState<{ master: Blob; url: string } | null>(null);
-  const backdropUrl = backdrop?.master === scene?.layers.masterBlob ? backdrop?.url : undefined;
+  const [openedPhoto] = useState(scene?.layers.masterBlob);
   const [cropMenuOpen, setCropMenuOpen] = useState(false);
   const cropWheel = useRef({ time: -Infinity, gesture: Symbol() });
   const stageSize = useStudioSize(viewportRef, isMobile);
@@ -198,28 +202,6 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
     return surfaceCanvasesRef.current[slot];
   };
 
-  // Generate a tiny 128px ambient backdrop once per scene (eliminates 4K/8K CSS blur-[57px] GPU stall!)
-  useEffect(() => {
-    if (!scene?.layers.masterBlob) {
-      setBackdrop(null);
-      return;
-    }
-    let disposed = false;
-    let createdUrl: string | null = null;
-    void createAmbientBackdropUrl(scene.layers.masterBlob, 128).then((url) => {
-      if (disposed) {
-        URL.revokeObjectURL(url);
-      } else {
-        createdUrl = url;
-        setBackdrop({ master: scene.layers.masterBlob, url });
-      }
-    }).catch(() => { /* The scene palette already supplies the background. */ });
-    return () => {
-      disposed = true;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
-    };
-  }, [scene?.layers.masterBlob]);
-
   // Reuse the full-size renderer across photos.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -231,7 +213,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
     setReady(null);
     const photo = { id: scene.id, master: scene.layers.masterBlob, mask: scene.layers.maskBlob };
     const load = async () => {
-      const renderer = rendererRef.current ??= new MockupGpuRenderer(canvas, { preview: true });
+      const renderer = rendererRef.current ??= studioRenderer();
       await renderer.loadScene(scene, { maxMasterDim: 2560 });
       if (!disposed) setReady({ ...photo, objectMask: scene.layers.objectMaskBlob });
     };
@@ -251,12 +233,13 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
     if (previewFailed) return notify('Live preview unavailable. Edits may not appear on the photo.', 'error');
   }, [previewFailed]);
 
-  // Dispose WebGL context on unmount
+  // Studio's renderer is kept for the next visit, unless it failed.
+  const failedRef = useRef(false);
+  failedRef.current = !!previewFailed;
   useEffect(() => {
     return () => {
       window.clearTimeout(settleTimerRef.current);
-      rendererRef.current?.dispose();
-      rendererRef.current = null;
+      if (failedRef.current) discardStudioRenderer();
     };
   }, []);
 
@@ -1074,18 +1057,9 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
           </button>
         </div>
       )}
-      {/* Ambient Blurred Full-Bleed Backdrop (tiny 128px proxy — crisp scale settle, zero opacity fade!) */}
-      {backdropUrl && (
-        <motion.img
-          src={backdropUrl}
-          alt=""
-          aria-hidden
-          decoding="async"
-          initial={{ scale: 1.18 }}
-          animate={{ scale: 1.1, transition: MATCH_CUT_IN }}
-          className="pointer-events-none absolute inset-[-18%] w-[136%] h-[136%] object-cover opacity-30 blur-[48px]"
-        />
-      )}
+      {/* From History, keep its picture so the background never changes. */}
+      <Backdrop key={scene.id} settle={!openingPicture}
+        picture={openingPicture && scene.layers.masterBlob === openedPhoto ? openingPicture.thumb : scene.layers.masterBlob} />
 
       <StudioGallery frame={frame} stage={stageSize} mobile={isMobile} scene={scene} scenes={scenes}
         enabled={browsing} preview={gpuReady ? 'ready' : previewFailed ? 'failed' : 'loading'}
@@ -1125,12 +1099,12 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
                 className="absolute inset-0 w-full h-full object-cover"
               />
             )}
-            <canvas
-              ref={canvasRef}
+            <div
+              ref={attachCanvas}
               onPointerDown={browsing ? undefined : artwork.onPointerDown}
               onClick={browsing ? artwork.onClick : undefined}
               onPointerMove={artwork.onPointerMove}
-              className="absolute inset-0 w-full h-full block"
+              className="absolute inset-0"
               style={{
                 visibility: gpuReady ? 'visible' : 'hidden',
                 cursor: loupeActive ? 'none' : undefined,
@@ -1139,7 +1113,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
             />
 
             {openingPicture
-              ? !gpuReady && !previewFailed && <img src={openingPicture} alt="" className="absolute inset-0 size-full object-cover" />
+              ? !gpuReady && !previewFailed && <img src={openingPicture.full} alt="" className="absolute inset-0 size-full object-cover" />
               : <OpeningPasses key={projectRevision} scene={scene} ready={gpuReady}
                   interrupted={!!previewFailed || !!debugView || layersViewOpen || editPinsMode || zoomOn || scene.crop.active} />}
             {(debugView>=7 || !available) &&
@@ -1491,7 +1465,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
           data-tip="Zoom"
           active={zoomOn}
           aria-pressed={zoomOn}
-          disabled={!gpuReady}
+          disabled={!!previewFailed}
           onClick={() => {
             if (scene.crop.active) updateCrop({ active: false });
             if (editPinsMode) setEditPinsMode(false);

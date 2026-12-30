@@ -4,6 +4,9 @@ export type ElementHandle = 'move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw'
 export interface SnapGuides { vCenter: boolean; hCenter: boolean; vEdge?: number; hEdge?: number }
 export interface CanvasPoint { x: number; y: number }
 
+/** Distance in artboard pixels at which artwork sticks to the frame. */
+const SNAP = 7;
+
 /** Pick the topmost visible element in artboard UV, including its rotation. */
 export function artworkAt(elements: CanvasElement[], aspect: number, u: number, v: number) {
   for (let i = elements.length - 1; i >= 0; i--) {
@@ -27,12 +30,12 @@ export function transformCanvasElement(element: CanvasElement, handle: ElementHa
     if (modifiers.shiftKey) { if (Math.abs(mx) > Math.abs(my)) my = 0; else mx = 0; }
     let x = (cx + mx) / w, y = (cy + my) / h;
     if (!modifiers.altKey) {
-      if (Math.abs(x - .5) < 7 / w) { x = .5; guides.vCenter = true; }
-      else if (Math.abs(x - element.width / 2) < 7 / w) { x = element.width / 2; guides.vEdge = 0; }
-      else if (Math.abs(x + element.width / 2 - 1) < 7 / w) { x = 1 - element.width / 2; guides.vEdge = 1; }
-      if (Math.abs(y - .5) < 7 / h) { y = .5; guides.hCenter = true; }
-      else if (Math.abs(y - element.height / 2) < 7 / h) { y = element.height / 2; guides.hEdge = 0; }
-      else if (Math.abs(y + element.height / 2 - 1) < 7 / h) { y = 1 - element.height / 2; guides.hEdge = 1; }
+      if (Math.abs(x - .5) < SNAP / w) { x = .5; guides.vCenter = true; }
+      else if (Math.abs(x - element.width / 2) < SNAP / w) { x = element.width / 2; guides.vEdge = 0; }
+      else if (Math.abs(x + element.width / 2 - 1) < SNAP / w) { x = 1 - element.width / 2; guides.vEdge = 1; }
+      if (Math.abs(y - .5) < SNAP / h) { y = .5; guides.hCenter = true; }
+      else if (Math.abs(y - element.height / 2) < SNAP / h) { y = element.height / 2; guides.hEdge = 0; }
+      else if (Math.abs(y + element.height / 2 - 1) < SNAP / h) { y = 1 - element.height / 2; guides.hEdge = 1; }
     }
     return { patch: { x, y } as Partial<CanvasElement>, guides, angle: null as number | null };
   }
@@ -52,6 +55,35 @@ export function transformCanvasElement(element: CanvasElement, handle: ElementHa
     const scaleW = nw / Math.max(1, ow), scaleH = nh / Math.max(1, oh);
     const scale = Math.abs(scaleW - 1) >= Math.abs(scaleH - 1) ? scaleW : scaleH;
     nw = Math.max(22, ow * scale); nh = Math.max(22, nw / (ow / Math.max(1, oh)));
+  }
+  // Only a side parallel to the frame can line up with it. Quarter turns swap the axes.
+  if (Math.abs(sin * cos) < 1e-6) {
+    const snapSide = (side: number, dirX: number, dirY: number, from: number, to: number) => {
+      if (!side) return;
+      const vertical = Math.abs(dirX) > .5, sign = side * Math.round(vertical ? dirX : dirY);
+      const span = vertical ? w : h, center = vertical ? cx : cy;
+      // The opposite side stays put, or the center does while Alt is held.
+      const sizes = [0, span].map(edge => {
+        const reach = sign * (edge - center);
+        return { size: modifiers.altKey ? 2 * reach : reach + from / 2, edge: edge / span, vertical };
+      });
+      return sizes.find(({ size }) => size >= 22 && Math.abs(size - to) < SNAP * multiple);
+    };
+    let snapX = snapSide(sx, cos, sin, ow, nw), snapY = snapSide(sy, -sin, cos, oh, nh);
+    if (sx && sy && !modifiers.shiftKey) {
+      // A corner keeps its proportions, so the nearer side decides and the other follows.
+      const ratio = ow / Math.max(1, oh);
+      if (snapX && snapY && Math.abs(snapX.size - snapY.size * ratio) > .5) {
+        if (Math.abs(snapX.size - nw) <= Math.abs(snapY.size - nh)) snapY = undefined;
+        else snapX = undefined;
+      }
+      if (snapX) { nw = snapX.size; nh = nw / ratio; }
+      else if (snapY) { nh = snapY.size; nw = nh * ratio; }
+    } else {
+      nw = snapX?.size ?? nw;
+      nh = snapY?.size ?? nh;
+    }
+    for (const snap of [snapX, snapY]) if (snap) guides[snap.vertical ? 'vEdge' : 'hEdge'] = snap.edge;
   }
   const shiftX = modifiers.altKey ? 0 : sx * (nw - ow) / 2;
   const shiftY = modifiers.altKey ? 0 : sy * (nh - oh) / 2;

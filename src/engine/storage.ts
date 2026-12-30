@@ -30,6 +30,12 @@ const DB_NAME = 'mockup_creator_cache_v1';
 const STORE_NAME = 'sessions';
 const HISTORY = 'history';
 const PROJECTS = 'projects';
+/** The list with its small pictures. Each artwork has its own key, so showing the list never reads them. */
+const RECENT = 'recent_artworks';
+const recentKey = (id: string) => `recent_artwork:${id}`;
+const MAX_RECENT = 8;
+
+export interface RecentArtwork { id: string; thumb: Blob }
 
 export function loadLocalApiKey(): string {
   try {
@@ -229,18 +235,54 @@ export async function forgetSynced() {
   });
 }
 
-/** Removes every mockup the account holds, and samples. Returns how many had to stay. */
+export async function listRecentArtworks(): Promise<RecentArtwork[]> {
+  return await transact<RecentArtwork[]>([STORE_NAME], 'readonly', (tx, done) => {
+    const list = tx.objectStore(STORE_NAME).get(RECENT);
+    list.onsuccess = () => done(list.result);
+  }) ?? [];
+}
+
+/** Puts it first and drops the oldest past the limit. Returns the new list. */
+export async function saveRecentArtwork(artwork: RecentArtwork, blob: Blob): Promise<RecentArtwork[]> {
+  return await transact<RecentArtwork[]>([STORE_NAME], 'readwrite', (tx, done) => {
+    const store = tx.objectStore(STORE_NAME);
+    const list = store.get(RECENT);
+    list.onsuccess = () => {
+      const before = (list.result ?? []) as RecentArtwork[];
+      const known = before.find(item => item.id === artwork.id);
+      const all = [known ?? artwork, ...before.filter(item => item !== known)];
+      if (!known) store.put(blob, recentKey(artwork.id));
+      for (const { id } of all.splice(MAX_RECENT)) store.delete(recentKey(id));
+      store.put(all, RECENT);
+      done(all);
+    };
+  }) ?? [];
+}
+
+export function readRecentArtwork(id: string) {
+  return transact<Blob>([STORE_NAME], 'readonly', (tx, done) => {
+    const artwork = tx.objectStore(STORE_NAME).get(recentKey(id));
+    artwork.onsuccess = () => done(artwork.result);
+  });
+}
+
+/** Removes every mockup the account holds, samples and recent artworks. Returns how many had to stay. */
 export async function removeSynced() {
-  return await transact<number>([HISTORY, PROJECTS], 'readwrite', (tx, done) => {
+  return await transact<number>([HISTORY, PROJECTS, STORE_NAME], 'readwrite', (tx, done) => {
     const history = tx.objectStore(HISTORY);
     const all = history.getAll();
     all.onsuccess = () => {
       const items = all.result as HistoryItem[];
       const safe = items.filter(item => (item.deletedAt ? !item.synced : item.synced === item.revision) || (item.id.startsWith('sample-') && !item.edited));
       // All or nothing: a half-emptied History would look like lost work.
-      if (safe.length === items.length) for (const { id } of safe) {
-        history.delete(id);
-        tx.objectStore(PROJECTS).delete(id);
+      if (safe.length === items.length) {
+        for (const { id } of safe) {
+          history.delete(id);
+          tx.objectStore(PROJECTS).delete(id);
+        }
+        const sessions = tx.objectStore(STORE_NAME);
+        sessions.delete(RECENT);
+        sessions.delete(IDBKeyRange.bound(recentKey(''), recentKey('\uffff')));
       }
       done(items.length - safe.length);
     };

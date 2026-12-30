@@ -101,7 +101,7 @@ export function useCutoutTransition({ canvasRef, frameRef, scene, rect, ready, f
 
   function capture() {
     const canvas = canvasRef.current;
-    if (!scene || !host.current || !canvas || canvas.style.visibility !== 'visible') return;
+    if (!scene || !host.current || !canvas || canvas.parentElement?.style.visibility !== 'visible') return;
     if (playing.current.length) {
       pending.current = 'reverse';
       return;

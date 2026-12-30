@@ -4,9 +4,10 @@ import { releaseSceneUrls, restoreProjectUrls } from '../engine/project';
 import {
   adoptLastSession, eraseDeleted, hasPendingSelection, listHistory, loadProject, saveHistoryPicture, setHistoryDeleted,
 } from '../engine/storage';
+import type { MockupProject } from '../types/mockup';
 import { requestSync, signedIn } from './useAccount';
 import { ACTION_NOTICE_MS, notify } from './useNotificationStore';
-import { beginLoad, flushHistory, useAppStore } from './useAppStore';
+import { beginLoad, flushHistory, stageSettled, useAppStore } from './useAppStore';
 
 export type HistoryView = 'grid' | 'list';
 const VIEW_KEY = 'mockup_vision_history_view';
@@ -41,11 +42,16 @@ export function selectHistoryItem(selectedId: string) {
   if (useHistory.getState().selectedId !== selectedId) useHistory.setState({ selectedId });
 }
 
-const urls = new Map<Blob, string>();
-export function pictureUrl(blob: Blob) {
-  const url = urls.get(blob) ?? URL.createObjectURL(blob);
-  urls.set(blob, url);
-  return url;
+// Holding the image keeps it loaded, so the cards show at once when the list comes back.
+const images = new Map<Blob, HTMLImageElement>();
+export function pictureImage(blob: Blob) {
+  let image = images.get(blob);
+  if (!image) {
+    image = new Image();
+    image.src = URL.createObjectURL(blob);
+    images.set(blob, image);
+  }
+  return image;
 }
 
 function show(found: HistoryItem[]) {
@@ -57,10 +63,10 @@ function show(found: HistoryItem[]) {
     return old && old.revision === item.picture?.revision ? { ...item, picture: old } : item;
   });
   const blobs = new Set(items.flatMap(({ picture }) => picture ? [picture.full, picture.thumb] : []));
-  for (const [blob, url] of urls) {
+  for (const [blob, image] of images) {
     if (blobs.has(blob)) continue;
-    URL.revokeObjectURL(url);
-    urls.delete(blob);
+    URL.revokeObjectURL(image.src);
+    images.delete(blob);
   }
   useHistory.setState({ items, selectedId: items.some(item => item.id === selectedId) ? selectedId : items[0]?.id ?? null });
 }
@@ -97,7 +103,7 @@ async function renderPictures() {
   rendering = true;
   let rendered = false;
   try {
-    while (idle()) {
+    while (await stageSettled(), idle()) {
       const { items, selectedId, failed } = useHistory.getState();
       const waiting = items?.filter(item => item.picture?.revision !== item.revision && !failed.includes(item.revision)) ?? [];
       const next = waiting.find(item => item.id === selectedId) ?? waiting[0];
@@ -120,18 +126,32 @@ async function renderPictures() {
   }
 }
 
+/** Studio shows the artwork in its first frame when the browser has already decoded it. */
+function decodeArtwork(project: MockupProject) {
+  const scene = project.scenes.find(s => s.id === project.activeSceneId) ?? project.scenes[0];
+  return Promise.allSettled(scene.surfaces.flatMap(s => s.elements).filter(el => el.media.kind === 'image').map(el => {
+    const image = new Image();
+    image.src = el.media.objectUrl;
+    return image.decode();
+  }));
+}
+
 /** `exporting` opens the export menu over the list. Otherwise the mockup opens in Studio. */
 export async function openHistoryItem(id: string, exporting = false) {
   const app = useAppStore.getState();
   const item = useHistory.getState().items?.find(item => item.id === id);
   // A trimmed cutout or an outdated picture would not line up with the first frame.
   const ready = item && !item.transparent && item.picture?.revision === item.revision;
-  const history = { id, exporting, picture: ready ? pictureUrl(item.picture!.full) : null };
+  const history = { id, exporting, picture: ready ? { full: pictureImage(item.picture!.full).src, thumb: pictureImage(item.picture!.thumb) } : null };
   useHistory.setState({ selectedId: id });
   if (app.projectId === id && app.scene) {
     useAppStore.setState({ openingPicture: history.picture });
     if (exporting) app.setExportOpen(true);
-    else app.setStage('studio');
+    else {
+      // The same selection as a first open.
+      app.setActiveSurfaceId(app.scene.surfaces[0]?.id ?? 1);
+      app.setStage('studio');
+    }
     return;
   }
   const current = beginLoad();
@@ -139,6 +159,7 @@ export async function openHistoryItem(id: string, exporting = false) {
   try {
     await flushHistory();
     const project = restoreProjectUrls(await loadProject(id));
+    if (!exporting) await decodeArtwork(project);
     if (current()) app.openProjectInStudio(project, { history });
     else for (const scene of project.scenes) releaseSceneUrls(scene, []);
   } catch (error) {

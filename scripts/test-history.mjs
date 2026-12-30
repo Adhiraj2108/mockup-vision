@@ -50,6 +50,13 @@ try {
   editor.redo();
   assert.equal(state().hasUnsavedChanges, false);
 
+  const past = state().historyPast.length;
+  editor.addCanvasElement(1, { ...art, id: 'other' }, 'art');
+  assert.deepEqual(state().scenes.map(photo => photo.surfaces[0].elements.map(el => el.id)), [['other'], ['other']], 'a recent artwork replaces the current one');
+  assert.equal(state().historyPast.length, past + 1);
+  editor.undo();
+  assert.equal(state().scene.surfaces[0].elements[0].id, 'art');
+
   const cropGesture = Symbol();
   editor.updateCrop({ active: true });
   for (const w of [.97, .9, .7]) editor.updateCrop({ w }, cropGesture);

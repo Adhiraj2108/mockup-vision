@@ -1,9 +1,9 @@
 import { Wordmark } from './Wordmark';
 import { designTokens } from '../design/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { MotionConfig, motion } from 'motion/react';
 import { connectBrowserHistory } from '../store/browserHistory';
-import { beginLoad, useAppStore } from '../store/useAppStore';
+import { beginLoad, stageSettled, useAppStore } from '../store/useAppStore';
 import { notify } from '../store/useNotificationStore';
 import {
   artworkFiles,
@@ -13,6 +13,7 @@ import {
   loadVideoMetadata,
 } from '../engine/imageUtils';
 import { createFittedCanvasElement } from '../engine/gpu/SurfaceCompositor';
+import { hasVideo } from '../engine/gpu/exportPlan';
 import { ExampleStack } from './views/ExampleStack';
 import { HomeView } from './views/HomeView';
 import { CreateView } from './views/CreateView';
@@ -24,12 +25,13 @@ import { LeftArtworkCanvas, preload3D } from './studio/LeftArtworkCanvas';
 import { deferredView, LoadingView } from './ui/DeferredView';
 import { CanvasInfoModal } from './studio/CanvasInfoModal';
 import { API_SHEET_HEIGHT, ApiKeySheet } from './modals/ApiKeySheet';
-import { loadCachedSelectionSession } from '../engine/storage';
+import { loadCachedSelectionSession, readRecentArtwork } from '../engine/storage';
 import { isMockupArchiveFile } from '../engine/mockupArchive';
 import { AccountMenu } from './account/AccountMenu';
 import { accountsAvailable } from '../store/useAccount';
 import { HistoryList, HistoryPreview } from './views/HistoryView';
 import { refreshHistory, useHistory } from '../store/useHistory';
+import { linkRecent, loadRecentArtworks, recentId, rememberArtwork } from '../store/useRecentArtworks';
 import { buildSceneMiniPalette } from '../engine/paletteUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useLoadFiles } from '../hooks/useLoadFiles';
@@ -37,9 +39,7 @@ import { Icon } from './Icons';
 import {
   DRAWER_CURVE,
   MATCH_CUT_IN,
-  MATCH_CUT_SPLIT,
   SNAP_LAYOUT,
-  SNAP_WORDMARK,
   useMatchCut,
 } from './motionConfig';
 import type { ArtworkMedia, MockupScene } from '../types/mockup';
@@ -64,8 +64,8 @@ const STUDIO_RAIL = 41.1;
 /** Title sizes on Home and on every page after it. */
 const HOME_TITLE = .525;
 const PAGE_TITLE = .145;
-/** "Mockups.Ink" becomes "History" once 70% of the way down. */
-const HISTORY_TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
+/** "Mockups.Ink" becomes "History" or "Edit" once 70% of the way down. */
+const TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
 
 const StudioBoard = deferredView(() => import('./studio/StudioBoard').then(m => m.StudioBoard), 'Loading preview');
 const SelectVariationView = deferredView(() => import('./views/SelectVariationView').then(m => m.SelectVariationView), 'Loading variations');
@@ -98,6 +98,8 @@ export const AppShell: React.FC = () => {
   const projectKey = useAppStore((s) => s.projectRevision);
   const pending3D = useAppStore(s => s.pendingLoad?.geometryMode === 'multi_face_3d');
   const studioPalette = scenePalette ? buildSceneMiniPalette(scenePalette) : null;
+  // History decodes flat artwork before it opens Studio. 3D and video still wait for their media.
+  const artworkDecoded = useAppStore(s => !!s.openingPicture && !!s.scene && s.scene.geometryMode !== 'multi_face_3d' && !hasVideo(s.scene));
   const historyPalette = useHistory(s => s.items?.find(item => item.id === s.selectedId)?.palette);
 
   useEffect(() => {
@@ -125,8 +127,11 @@ export const AppShell: React.FC = () => {
   }, [stage]);
 
   useEffect(() => {
+    if (stage !== 'home' && stage !== 'history') return;
     // Read ahead on Home so the list is ready before it opens.
-    if (stage === 'home' || stage === 'history') void refreshHistory();
+    void refreshHistory();
+    // Start Studio's renderer before it is needed. Studio itself reports a browser without WebGL.
+    void stageSettled().then(() => import('../engine/gpu/studioRenderer')).then(m => m.studioRenderer()).catch(() => {});
   }, [stage]);
 
   const resumeSelection = useCallback(async () => {
@@ -195,6 +200,7 @@ export const AppShell: React.FC = () => {
   }, [stage, hasScene]);
 
   useEffect(connectBrowserHistory, []);
+  useEffect(() => { void loadRecentArtworks(); }, []);
 
   // Deliberate still splash intro: hold "Mockups Ink" completely motionless until the
   // display font is painted + a clean 900ms beat, then trigger the choreographed morph into Home.
@@ -416,17 +422,16 @@ export const AppShell: React.FC = () => {
     }
   }),[registerElementMedia]);
 
-  const handleAddFile = useCallback(
-    async (surfaceId: number, file: File) => {
-      const signal = projectSignal.current;
-      const surf = useAppStore.getState().scene?.surfaces.find(s => s.id === surfaceId);
-      if (!surf || !signal || signal.aborted) return;
+  /** Decodes a file and registers it for the canvas and the photo. Undefined once the project is gone. */
+  const importArtwork = useCallback(
+    async (file: File, aspect: number, signal: AbortSignal) => {
       let objectUrl: string | undefined;
       try {
         if (isVideoFile(file)) {
           const meta = await loadVideoMetadata(file);
           if (signal.aborted) return;
           objectUrl = URL.createObjectURL(file);
+          const type = file.type || 'video/mp4';
           const media: ArtworkMedia = {
             kind: 'video',
             name: 'Video',
@@ -434,55 +439,110 @@ export const AppShell: React.FC = () => {
             width: meta.width,
             height: meta.height,
             duration: meta.duration,
-            mimeType: file.type || 'video/mp4',
-            blob: file.slice(0, file.size, file.type),
+            mimeType: type,
+            blob: file.slice(0, file.size, type),
           };
-          const element = createFittedCanvasElement(media, surf.aspectRatio || 1);
+          const element = createFittedCanvasElement(media, aspect);
           await mountLiveVideoElement(element.id, objectUrl, signal);
-          if (signal.aborted) return;
-          addCanvasElement(surfaceId, element);
-          setMediaVersion((v) => v + 1);
-        } else {
-          // File.slice() still points at the user's file. Own the bytes so a later
-          // overwrite or removal cannot break the preview, autosave or export.
-          const type = /\.svg$/i.test(file.name) ? 'image/svg+xml' : file.type;
-          const blob = new Blob([await file.arrayBuffer()], { type });
-          if (signal.aborted) return;
-          const decoded = await decodeArtworkImage(blob);
-          if (signal.aborted) {
-            decoded.previewBitmap.close();
-            decoded.fullBitmap.close();
-            if (decoded.previewUrl) URL.revokeObjectURL(decoded.previewUrl);
-            return;
-          }
-          objectUrl = URL.createObjectURL(blob);
-          const media: ArtworkMedia = {
-            kind: 'image',
-            name: 'Artwork',
-            objectUrl,
-            previewUrl: decoded.previewUrl,
-            width: decoded.width,
-            height: decoded.height,
-            mimeType: blob.type || 'image/png',
-            blob,
-          };
-          const element = createFittedCanvasElement(media, surf.aspectRatio || 1);
-          staticBitmapsByElementIdRef.current.set(element.id, decoded.fullBitmap);
-          previewBitmapsByElementIdRef.current.set(element.id, decoded.previewBitmap);
-          mediaByElementIdRef.current.set(element.id, decoded.previewBitmap);
-          addCanvasElement(surfaceId, element);
-          setMediaVersion((v) => v + 1);
+          return signal.aborted ? undefined : element;
         }
+        // File.slice() still points at the user's file. Own the bytes so a later
+        // overwrite or removal cannot break the preview, autosave or export.
+        const type = /\.svg$/i.test(file.name) ? 'image/svg+xml' : file.type;
+        const blob = new Blob([await file.arrayBuffer()], { type });
+        if (signal.aborted) return;
+        const decoded = await decodeArtworkImage(blob);
+        if (signal.aborted) {
+          decoded.previewBitmap.close();
+          decoded.fullBitmap.close();
+          if (decoded.previewUrl) URL.revokeObjectURL(decoded.previewUrl);
+          return;
+        }
+        objectUrl = URL.createObjectURL(blob);
+        const media: ArtworkMedia = {
+          kind: 'image',
+          name: 'Artwork',
+          objectUrl,
+          previewUrl: decoded.previewUrl,
+          width: decoded.width,
+          height: decoded.height,
+          mimeType: blob.type || 'image/png',
+          blob,
+        };
+        const element = createFittedCanvasElement(media, aspect);
+        staticBitmapsByElementIdRef.current.set(element.id, decoded.fullBitmap);
+        previewBitmapsByElementIdRef.current.set(element.id, decoded.previewBitmap);
+        mediaByElementIdRef.current.set(element.id, decoded.previewBitmap);
+        return element;
       } catch (err) {
-        if (!signal.aborted) {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          notify(err instanceof Error ? err.message : 'Could not load artwork.', 'error');
-        }
+        if (signal.aborted) return;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        notify(err instanceof Error ? err.message : 'Could not load artwork.', 'error');
       } finally {
         if (signal.aborted && objectUrl) URL.revokeObjectURL(objectUrl);
       }
     },
-    [mountLiveVideoElement, addCanvasElement]
+    [mountLiveVideoElement]
+  );
+
+  const handleAddFile = useCallback(
+    async (surfaceId: number, file: File) => {
+      const signal = projectSignal.current;
+      const surf = useAppStore.getState().scene?.surfaces.find(s => s.id === surfaceId);
+      if (!surf || !signal || signal.aborted) return;
+      const element = await importArtwork(file, surf.aspectRatio || 1, signal);
+      if (!element) return;
+      addCanvasElement(surfaceId, element);
+      setMediaVersion((v) => v + 1);
+      void rememberArtwork(element.media, previewBitmapsByElementIdRef.current.get(element.id) ?? videoByElementIdRef.current.get(element.id)!);
+    },
+    [importArtwork, addCanvasElement]
+  );
+
+  const recentRequest = useRef(0);
+  /** Swaps the selected artwork, or the top one, for a recent one. */
+  const handleUseRecent = useCallback(
+    async (id: string) => {
+      const signal = projectSignal.current;
+      const request = ++recentRequest.current;
+      const target = () => {
+        const { scene, activeSurfaceId, selectedElementId } = useAppStore.getState();
+        const surface = scene?.surfaces.find(s => s.id === activeSurfaceId) ?? scene?.surfaces[0];
+        return { surface, current: surface?.elements.find(el => el.id === selectedElementId) ?? surface?.elements.at(-1) };
+      };
+      const { surface, current } = target();
+      if (!surface || !signal || signal.aborted || recentId(current?.media) === id) return;
+      const aspect = surface.aspectRatio || 1;
+
+      // Undo keeps earlier artwork decoded. Going back to one of those costs nothing.
+      const { scenes, historyPast, historyFuture } = useAppStore.getState();
+      const inUse = artworkIds(scenes);
+      const elements = [...historyPast, ...historyFuture].reverse().flatMap(entry => entry.scenes)
+        .flatMap(scene => scene.surfaces).flatMap(s => s.elements);
+      const kept = elements.find(el => recentId(el.media) === id && !inUse.has(el.id) && mediaByElementIdRef.current.has(el.id));
+
+      let next = kept && { ...createFittedCanvasElement(kept.media, aspect), id: kept.id };
+      if (!next) {
+        const blob = await readRecentArtwork(id).catch(() => undefined);
+        if (signal.aborted) return;
+        if (!blob) return notify('This artwork is no longer available. Add it again.', 'error');
+        next = await importArtwork(new File([blob], '', { type: blob.type }), aspect, signal);
+        if (!next) return;
+        linkRecent(next.media, id);
+      }
+      // A later click wins. The canvas may also have changed while this one was decoding.
+      const now = target();
+      if (request !== recentRequest.current || now.surface?.id !== surface.id) return;
+      if (now.current) {
+        // Versions of one design keep the size and place already set for them.
+        const { media, x, y, width, height, rotation, opacity } = now.current;
+        const ratio = (media.width / media.height) / (next.media.width / next.media.height);
+        next = { ...next, opacity, ...(Math.abs(ratio - 1) < .01 && { x, y, width, height, rotation }) };
+      }
+      addCanvasElement(surface.id, next, now.current?.id);
+      setMediaVersion((v) => v + 1);
+    },
+    [importArtwork, addCanvasElement]
   );
 
   useEffect(() => {
@@ -507,27 +567,27 @@ export const AppShell: React.FC = () => {
   }, [stage, hasScene, handleAddFile]);
 
   // Desktop split-pane width % (exact 1417px proportions)
-  const leftWidthPct = (() => {
+  const rail = (() => {
     switch (stage) {
       case 'initial_load':
-        return '100%';
+        return 100;
       case 'home':
-      case 'history':
-        return '56.5%';
+        return 56.5;
       case 'create':
       case 'load':
       case 'select_variation':
-        return '29%';
+        return 29;
       case 'generating_previews':
       case 'processing_final': {
         const p = Math.max(0, Math.min(100, progress.percent));
         // Leave the white workspace visible as the divider moves into its Studio position.
         const end = stage === 'processing_final' ? STUDIO_RAIL : 100;
-        const pct = 30 + (p / 100) * (end - 30);
-        return `${pct.toFixed(1)}%`;
+        return 30 + (p / 100) * (end - 30);
       }
+      // Opening a mockup moves nothing: Studio's start blocks the page, so a sliding divider would freeze.
+      case 'history':
       case 'studio':
-        return `${STUDIO_RAIL}%`;
+        return STUDIO_RAIL;
     }
   })();
 
@@ -578,7 +638,11 @@ export const AppShell: React.FC = () => {
   const wordmarkScale =
     stage === 'initial_load' ? 1 : stage === 'home' ? HOME_TITLE : PAGE_TITLE;
   // From Home, the name changes on the way down. Everywhere else the title is already small.
-  const showHistoryTitle = stage === 'history' && (titleShrunk || cut.reduced || previousStage !== 'home');
+  const pageName = stage === 'history' ? 'History' : stage === 'studio' ? 'Edit' : null;
+  const pageTitle = titleShrunk || cut.reduced || previousStage !== 'home' ? pageName : null;
+  // Between History and Studio the colors change in one frame with the content, and the title carries the motion.
+  const studioCut = [stage, previousStage].sort().join() === 'history,studio';
+  const colorCut = studioCut && { backgroundColor: { duration: 0 }, color: { duration: 0 } };
 
   const railTitle = (() => {
     if (stage === 'create') return 'Create';
@@ -593,11 +657,11 @@ export const AppShell: React.FC = () => {
 
   const isMobileStudio = isMobile && stage === 'studio' && hasScene;
   const isMobileHistory = isMobile && stage === 'history';
-  const studioWidth = isMobile ? undefined : `calc(100vw - ${STUDIO_RAIL}vw)`;
+  // Each side is laid out at its final width, so nothing inside resizes while the divider moves.
+  const railWidth = isMobile ? undefined : `${rail}vw`;
+  const pageWidth = isMobile ? undefined : `${100 - rail}vw`;
+  const compactBack = stage === 'studio' || stage === 'history';
   const controlsY = apiModalOpen && !isMobile ? `calc(-1 * ${API_SHEET_HEIGHT})` : '0px';
-  // Finish widening the workspace at the Home cut so the prompt keeps its line breaks.
-  const splitCut = !isMobile && (stage === 'create' || stage === 'load');
-  const panelTransition = cut.reduced ? { duration: 0 } : splitCut ? MATCH_CUT_SPLIT : SNAP_LAYOUT;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -627,12 +691,12 @@ export const AppShell: React.FC = () => {
                   backgroundColor: leftBgColor,
                 }
               : {
-                  width: leftWidthPct,
+                  width: `${rail}%`,
                   height: '100%',
                   backgroundColor: leftBgColor,
                 }
           }
-          transition={panelTransition}
+          transition={{ ...(cut.reduced ? { duration: 0 } : SNAP_LAYOUT), ...colorCut }}
           onClick={() => {
             if (stage === 'initial_load') setStage('home');
           }}
@@ -654,9 +718,9 @@ export const AppShell: React.FC = () => {
                 scale: wordmarkScale,
                 color: wordmarkColor,
               }}
-              transition={apiModalOpen ? DRAWER_CURVE : splitCut ? panelTransition : SNAP_WORDMARK}
+              transition={{ ...(apiModalOpen ? DRAWER_CURVE : SNAP_LAYOUT), ...colorCut }}
               onUpdate={({ scale }) => {
-                if (stage === 'history' && !titleShrunk && Number(scale) <= HISTORY_TITLE_SWAP) setTitleShrunk(true);
+                if (pageName && !titleShrunk && Number(scale) <= TITLE_SWAP) setTitleShrunk(true);
               }}
               style={{ transformOrigin: 'top left' }}
               onClick={(e) => {
@@ -671,8 +735,11 @@ export const AppShell: React.FC = () => {
                 stage !== 'initial_load' && stage !== 'home' ? 'cursor-pointer' : ''
               }`}
             >
-              <h1 aria-label={stage === 'history' ? 'History' : 'Mockups Ink'} className="font-display font-normal ui-type-brand">
-                {showHistoryTitle ? 'History' : <Wordmark />}
+              <h1 aria-label={pageName ?? 'Mockups Ink'} className="font-display font-normal ui-type-brand">
+                <motion.span key={pageTitle ?? 'brand'} className="block"
+                  initial={studioCut && !cut.reduced && { y: designTokens.motion.panel.enterOffset / PAGE_TITLE }} animate={{ y: 0 }} transition={MATCH_CUT_IN}>
+                  {pageTitle ?? <Wordmark />}
+                </motion.span>
               </h1>
             </motion.div>
           )}
@@ -689,7 +756,7 @@ export const AppShell: React.FC = () => {
                       scale: stage === 'initial_load' ? 1 : 0.62,
                       color: wordmarkColor,
                     }}
-                    transition={SNAP_WORDMARK}
+                    transition={SNAP_LAYOUT}
                     style={{ transformOrigin: 'top left' }}
                   >
                     <h1 aria-label="Mockups Ink" className="font-display font-normal ui-type-brand-mobile">
@@ -764,7 +831,11 @@ export const AppShell: React.FC = () => {
             </motion.div>
           )}
 
-          {stage === 'history' && <HistoryList onResumeSelection={() => void resumeSelection()} />}
+          {stage === 'history' && (
+            <div className="relative h-full" style={{ width: railWidth }}>
+              <HistoryList onResumeSelection={() => void resumeSelection()} />
+            </div>
+          )}
 
           {/* Studio Artwork Canvas — Desktop Left Panel OR Mobile Bottom Tray */}
           {stage === 'studio' && hasScene && (
@@ -774,12 +845,13 @@ export const AppShell: React.FC = () => {
               transition={apiModalOpen ? DRAWER_CURVE : MATCH_CUT_IN}
               className="relative flex justify-center w-full h-full"
             >
-              {mediaReady ? (
+              {mediaReady || artworkDecoded ? (
                 <LeftArtworkCanvas
-                  workspaceWidth={isMobile ? undefined : `${STUDIO_RAIL}vw`}
+                  workspaceWidth={railWidth}
                   mediaByElementId={mediaByElementIdRef.current}
                   mediaVersion={mediaVersion}
                   onAddFile={(id, f) => void handleAddFile(id, f)}
+                  onUseRecent={handleUseRecent}
                 />
               ) : <LoadingView label="Loading artwork" />}
             </motion.div>
@@ -792,13 +864,14 @@ export const AppShell: React.FC = () => {
               animate={cut.reduced ? undefined : { y: controlsY, scale: 1 }}
               style={cut.reduced ? { y: controlsY } : undefined}
               transition={{ y: DRAWER_CURVE, scale: SNAP_LAYOUT }}
-              className={`absolute bottom-[var(--ui-layout-controls-inset)] left-[var(--ui-layout-wordmark-left)] z-[45] flex items-center ${stage === 'home' ? 'home-tools' : stage === 'studio' ? 'studio-nav gap-[var(--ui-space-1)]' : 'gap-[var(--ui-space-3)]'}`}
+              className={`absolute bottom-[var(--ui-layout-controls-inset)] left-[var(--ui-layout-wordmark-left)] z-[45] flex items-center ${stage === 'home' ? 'home-tools' : compactBack ? 'studio-nav gap-[var(--ui-space-1)]' : 'gap-[var(--ui-space-3)]'}`}
             >
               {stage === 'home' ? (
                 <>
                   <motion.button
                     layoutId={isMobile ? undefined : "bottom-left-pill"}
                     layoutDependency={stage}
+                    transition={{ layout: SNAP_LAYOUT }}
                     onClick={() => setApiModalOpen(!apiModalOpen)}
                     aria-label="Google AI Studio API Key"
                     title={apiKey ? 'Manage saved API key' : 'Set up Google AI Studio key'}
@@ -835,6 +908,8 @@ export const AppShell: React.FC = () => {
                   <motion.button
                     layoutId="bottom-left-pill"
                     layoutDependency={stage}
+                    // Shrinking into the compact size would run over the button beside it.
+                    transition={{ layout: compactBack ? { duration: 0 } : SNAP_LAYOUT }}
                     onClick={goBack}
                     aria-label="Back"
                     title="Back"
@@ -846,9 +921,9 @@ export const AppShell: React.FC = () => {
                           : stage === 'history' ? '#393838' : 'rgba(255,255,255,0.10)',
                       color: stage === 'studio' && studioPalette ? studioPalette.accent : '#ffffff',
                     }}
-                    className={stage === 'studio' ? 'btn-tactile ui-tool' : 'btn-tactile w-[var(--ui-control-trigger)] h-[var(--ui-control-trigger)] rounded-full flex items-center justify-center cursor-pointer'}
+                    className={compactBack ? 'btn-tactile ui-tool' : 'btn-tactile w-[var(--ui-control-trigger)] h-[var(--ui-control-trigger)] rounded-full flex items-center justify-center cursor-pointer'}
                   >
-                    <Icon name="back" size={stage === 'studio' ? 'regular' : 'trigger'} />
+                    <Icon name="back" size={compactBack ? 'regular' : 'trigger'} />
                   </motion.button>
 
                   {/* Canvas dimensions and sample image */}
@@ -891,20 +966,19 @@ export const AppShell: React.FC = () => {
           style={{ backgroundColor: stage === 'initial_load' ? '#232222' : rightBgColor }}
         >
           {showingProgress && <ProgressView key={stage} paused={batchPaused} />}
-          <AnimatePresence mode="wait" initial={false}>
-            {stage === 'home' && <HomeView key="home" {...fileLoader} />}
-            {stage === 'history' && (
-              <HistoryPreview key="history" mediaReady={mediaReady}
-                mediaByElementId={mediaByElementIdRef.current}
-                staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
-            )}
-            {stage === 'create' && <CreateView key="create" draftRef={createDraft} />}
-            {stage === 'load' && <LoadView key="load" {...fileLoader} />}
-            {stage === 'select_variation' && (
-              <SelectVariationView key="select" />
-            )}
-            {stage === 'studio' && sceneId && (
-              <div key="studio" className="absolute inset-y-0 right-0 w-full" style={{ width: studioWidth }}>
+          {/* Text rides the divider. In History and Studio the photo stays still. */}
+          {!showingProgress && (
+            <div className={`absolute inset-y-0 w-full ${compactBack ? 'right-0' : 'left-0'}`} style={{ width: pageWidth }}>
+              {stage === 'home' && <HomeView {...fileLoader} />}
+              {stage === 'history' && (
+                <HistoryPreview mediaReady={mediaReady}
+                  mediaByElementId={mediaByElementIdRef.current}
+                  staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
+              )}
+              {stage === 'create' && <CreateView draftRef={createDraft} />}
+              {stage === 'load' && <LoadView {...fileLoader} />}
+              {stage === 'select_variation' && <SelectVariationView />}
+              {stage === 'studio' && sceneId && (
                 <StudioBoard
                   key={projectKey}
                   mediaReady={mediaReady}
@@ -913,9 +987,9 @@ export const AppShell: React.FC = () => {
                   mediaVersion={mediaVersion}
                   onAddFile={(id, f) => void handleAddFile(id, f)}
                 />
-              </div>
-            )}
-          </AnimatePresence>
+              )}
+            </div>
+          )}
         </main>
 
         {accountsAvailable && stage !== 'initial_load' && <AccountMenu stage={stage} palette={stage === 'studio' ? studioPalette : stage === 'history' && historyPalette ? buildSceneMiniPalette(historyPalette) : null} />}
