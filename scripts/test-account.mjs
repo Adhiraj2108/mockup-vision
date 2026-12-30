@@ -12,23 +12,27 @@ try {
   assert.equal(readConfig('{"apiKey":"a"}'), null);
 
   const { loginUrl, checkReturn } = await load('login');
-  const { url, attempt } = loginUrl('client', 'https://site.example/', 1000);
+  const { url, attempt } = await loginUrl('client', 'https://site.example/', 1000);
   const asked = new URL(url).searchParams;
   assert.equal(asked.get('response_type'), 'id_token', 'never ask for an access token');
   assert.equal(asked.get('scope'), 'openid email profile');
-  const jwt = claims => `h.${Buffer.from(JSON.stringify({ nonce: attempt.nonce, aud: 'client', name: 'Zoë', ...claims })).toString('base64url')}.s`;
+  const { createHash } = await import('node:crypto');
+  const sent = createHash('sha256').update(attempt.nonce).digest('hex');
+  assert.equal(asked.get('nonce'), sent, 'Firebase compares the hash of the nonce it gets');
+  const jwt = claims => `h.${Buffer.from(JSON.stringify({ nonce: sent, aud: 'client', name: 'Zoë', ...claims })).toString('base64url')}.s`;
   const back = (fields, tried = attempt, now = 2000) => checkReturn('#' + new URLSearchParams({ state: attempt.state, ...fields }), tried, 'client', now);
-  assert.ok(back({ id_token: jwt() }).token);
+  assert.deepEqual(await back({ id_token: jwt() }), { token: jwt(), nonce: attempt.nonce });
   for (const [why, value] of Object.entries({
     'no login started here': back({ id_token: jwt() }, null),
     'wrong state': back({ id_token: jwt(), state: 'x' }),
     'old attempt': back({ id_token: jwt() }, attempt, 1e9),
+    'nonce not hashed': back({ id_token: jwt({ nonce: attempt.nonce }) }),
     'replayed token': back({ id_token: jwt({ nonce: 'x' }) }),
     'token for another app': back({ id_token: jwt({ aud: 'x' }) }),
     'not a token': back({ id_token: 'x' }),
-  })) assert.deepEqual(value, { error: 'failed' }, why);
-  assert.deepEqual(back({ error: 'access_denied' }), { error: 'cancelled' });
-  assert.equal(checkReturn('#terms', attempt, 'client'), null);
+  })) assert.deepEqual(await value, { error: 'failed' }, why);
+  assert.deepEqual(await back({ error: 'access_denied' }), { error: 'cancelled' });
+  assert.equal(await checkReturn('#terms', attempt, 'client'), null);
 
   const { packProject, unpackProject } = await load('pack');
   const { syncHistory, SyncStopped } = await load('sync');

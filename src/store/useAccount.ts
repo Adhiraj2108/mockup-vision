@@ -156,7 +156,7 @@ export async function logIn() {
   useAccount.setState({ working: true });
   // The page is about to be replaced. Edits still waiting go to History first.
   await flushHistory();
-  goToGoogle(accountConfig.clientId);
+  await goToGoogle(accountConfig.clientId);
 }
 // Back from Google restores the page as it was.
 if (typeof window !== 'undefined') window.addEventListener?.('pageshow', event => { if (event.persisted) useAccount.setState({ working: false }); });
@@ -203,12 +203,12 @@ function stay() {
 export async function startAccount(login: LoginReturn | null) {
   if (!accountConfig) return;
   if (login && 'error' in login && login.error === 'failed') notify('Login did not finish. Try again.', 'error');
-  const token = login && 'token' in login ? login.token : null;
-  if (!token && !signedIn()) return;
+  const back = login && 'token' in login ? login : null;
+  if (!back && !signedIn()) return;
   useAccount.setState({ status: 'starting' });
   try {
     const { logIn, logOut, onUser } = await service();
-    if (token) localStorage.setItem(KEY, (await logIn(token)).id);
+    if (back) localStorage.setItem(KEY, (await logIn(back.token, back.nonce)).id);
     onUser(user => {
       if (!user || read(KEY) !== user.id) {
         if (!user) localStorage.removeItem(KEY);
@@ -222,9 +222,11 @@ export async function startAccount(login: LoginReturn | null) {
       void syncNow();
     });
     listen();
-  } catch {
+  } catch (error) {
     useAccount.setState({ status: 'out' });
-    notify(token ? 'Login did not finish. Try again.' : 'Could not reach your account. Reload the page to try again.', 'error');
+    // Only the short code. Firebase's full message can hold account details.
+    const code = (error as { code?: string }).code;
+    notify(back ? `Login did not finish${code ? ` (${code})` : ''}. Try again.` : 'Could not reach your account. Reload the page to try again.', 'error');
   }
 }
 
