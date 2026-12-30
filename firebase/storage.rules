@@ -1,0 +1,22 @@
+rules_version = '2';
+// Replace OWNER_EMAIL in the Firebase console, never in this file. Everything not allowed here is refused.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /accounts/{uid}/files/{name} {
+      function owner() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.email == 'OWNER_EMAIL'
+          && request.auth.token.email_verified == true
+          && request.auth.token.firebase.sign_in_provider == 'google.com';
+      }
+      allow read: if owner();
+      allow create, update: if owner()
+        && name.matches('^[0-9a-f]{64}$')
+        && request.resource.size < 1024 * 1024 * 1024
+        // Never served as a web page or an image, whatever the file contains.
+        && request.resource.contentType == 'application/octet-stream';
+      allow delete: if owner() && resource.timeCreated < request.time - duration.value(30, 'd');
+    }
+  }
+}

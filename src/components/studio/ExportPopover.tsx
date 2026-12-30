@@ -58,7 +58,7 @@ function ImageDetails({ sizes, original, transparent }: {
   </>;
 }
 
-export function ExportPopover({ ready, loading = false, className = 'right-[var(--ui-layout-controls-popover)]', mediaByElementId, staticBitmapsByElementId }: Props) {
+export function ExportPopover({ ready, loading = false, className = 'right-[calc(var(--ui-layout-controls-popover)+var(--account-shift))]', mediaByElementId, staticBitmapsByElementId }: Props) {
   const { scene, scenes, exportOpen, setExportOpen, exportTab, setExportTab, setSceneName, markSceneSaved, unsavedExitTarget } = useAppStore();
   const [includeArtwork, setIncludeArtwork] = useState(true);
   const [includeProcessedMaps, setIncludeProcessedMaps] = useState(false);

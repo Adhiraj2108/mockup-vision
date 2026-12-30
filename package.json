@@ -15,12 +15,15 @@
     "test:exports": "node scripts/test-exports.mjs",
     "test:gemini": "node scripts/test-gemini.mjs",
     "test:projects": "node scripts/test-projects.mjs",
-    "test": "npm run typecheck && npm run test:placements && npm run test:history && npm run test:exports && npm run test:gemini && npm run test:projects && npm run test:privacy",
+    "test": "npm run typecheck && npm run test:placements && npm run test:history && npm run test:exports && npm run test:gemini && npm run test:projects && npm run test:privacy && npm run test:account",
     "typecheck": "tsc --noEmit",
-    "test:privacy": "node scripts/test-privacy.mjs"
+    "test:privacy": "node scripts/test-privacy.mjs",
+    "test:account": "node scripts/test-account.mjs",
+    "test:rules": "node scripts/test-rules.mjs"
   },
   "dependencies": {
     "ag-psd": "^34.2.6",
+    "firebase": "^13.5.1",
     "motion": "^12.6.0",
     "mp4-muxer": "^5.1.4",
     "react": "^19.1.0",

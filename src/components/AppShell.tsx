@@ -26,6 +26,8 @@ import { CanvasInfoModal } from './studio/CanvasInfoModal';
 import { API_SHEET_HEIGHT, ApiKeySheet } from './modals/ApiKeySheet';
 import { loadCachedSelectionSession } from '../engine/storage';
 import { isMockupArchiveFile } from '../engine/mockupArchive';
+import { AccountMenu } from './account/AccountMenu';
+import { accountsAvailable } from '../store/useAccount';
 import { HistoryList, HistoryPreview } from './views/HistoryView';
 import { refreshHistory, useHistory } from '../store/useHistory';
 import { buildSceneMiniPalette } from '../engine/paletteUtils';
@@ -679,7 +681,7 @@ export const AppShell: React.FC = () => {
               ) : (
                 <div
                   style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-                  className="w-full h-full px-[var(--ui-layout-mobile-gutter)] flex items-center justify-between gap-[var(--ui-space-3)] "
+                  className="account-clear w-full h-full px-[var(--ui-layout-mobile-gutter)] flex items-center justify-between gap-[var(--ui-space-3)] "
                 >
                   <div className="flex items-center gap-[var(--ui-space-3)] shrink-0">
                     <button
@@ -897,6 +899,7 @@ export const AppShell: React.FC = () => {
           </AnimatePresence>
         </main>
 
+        {accountsAvailable && stage !== 'initial_load' && <AccountMenu stage={stage} palette={stage === 'studio' ? studioPalette : stage === 'history' && historyPalette ? buildSceneMiniPalette(historyPalette) : null} />}
         {stage === 'processing_final' && <BatchPause />}
       </div>
     </MotionConfig>
