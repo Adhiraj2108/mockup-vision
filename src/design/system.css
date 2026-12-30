@@ -630,6 +630,8 @@
 .history-resume { margin-bottom: var(--ui-space-8); }
 .history section + section { margin-top: var(--ui-space-10); }
 .history h3 { margin-bottom: var(--ui-space-4); color: white; }
+/* Matches the page heading. */
+.history .history-empty { color: #636262; }
 .history-photo {
   overflow: hidden;
   border-radius: var(--ui-radius-canvas);

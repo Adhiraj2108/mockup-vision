@@ -1,4 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { designTokens } from '../../design/tokens';
 import { groupHistory, type HistoryItem } from '../../engine/history';
 import { buildSceneMiniPalette } from '../../engine/paletteUtils';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -7,6 +9,7 @@ import {
   deleteHistoryItem, openHistoryItem, pictureUrl, selectHistoryItem, setHistoryView, useHistory,
 } from '../../store/useHistory';
 import { Icon } from '../Icons';
+import { MATCH_CUT_IN } from '../motionConfig';
 import { ExportPopover } from '../studio/ExportPopover';
 import { IconButton, PillButton } from '../ui/Controls';
 import { LoadingView } from '../ui/DeferredView';
@@ -43,7 +46,14 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
   </li>;
 }
 
+// The Home title shrinks into this page's heading. Show the list once it has cleared the space.
+const AFTER_TITLE = { ...MATCH_CUT_IN, delay: .12, opacity: { delay: .12, duration: .01 } };
+
 export function HistoryList({ onResumeSelection }: { onResumeSelection: () => void }) {
+  const fromHome = useAppStore(s => s.previousStage === 'home');
+  const isMobile = useIsMobile();
+  const reduced = useReducedMotion();
+  const wait = fromHome && !isMobile && !reduced;
   const { items, selectedId, view, pendingSelection } = useHistory();
   const groups = useMemo(() => groupHistory(items ?? []), [items]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -61,16 +71,17 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
         <Icon name="list" />
       </IconButton>
     </div>
-    <div ref={scroller} className="history-scroll" onScroll={e => useHistory.setState({ scrollTop: e.currentTarget.scrollTop })}>
+    <motion.div ref={scroller} initial={wait && { y: designTokens.motion.panel.enterOffset, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={AFTER_TITLE}
+      className="history-scroll" onScroll={e => useHistory.setState({ scrollTop: e.currentTarget.scrollTop })}>
       {pendingSelection && <PillButton size="compact" className="history-resume" onClick={onResumeSelection}>Resume last previews</PillButton>}
       {groups.map(group => <section key={group.label}>
         <h3 className="font-display ui-type-choice">{group.label}</h3>
         <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
       </section>)}
       {items?.length === 0 && <div>
-        <h3 className="font-display ui-type-title">No mockups yet</h3>
+        <h3 className="history-empty font-display ui-type-title">No mockups yet</h3>
       </div>}
-    </div>
+    </motion.div>
   </div>;
 }
 
