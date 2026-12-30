@@ -932,7 +932,7 @@ function queueSave(state: AppState) {
 let stageChangedAt = 0;
 /** Resolves once the screen has stayed the same for a moment, so heavy work never starts during a slide. */
 export async function stageSettled() {
-  for (let left; (left = stageChangedAt + 500 - performance.now()) > 0;) await new Promise(resolve => window.setTimeout(resolve, left));
+  for (let left; (left = stageChangedAt + 350 - performance.now()) > 0;) await new Promise(resolve => window.setTimeout(resolve, left));
 }
 
 useAppStore.subscribe((state, previous) => {
