@@ -8,6 +8,8 @@ import { artworkFiles, isArtworkDrag, isImageFile, isVideoFile } from '../../eng
 import { safeFileName } from '../../engine/fileName';
 import { IconButton } from '../ui/Controls';
 import { getSceneControlShades } from '../../engine/paletteUtils';
+import { recentId } from '../../store/useRecentArtworks';
+import { RecentArtworks } from './RecentArtworks';
 import { useStudioSize } from '../../hooks/useStudioSize';
 import { useFileDragState } from '../../hooks/useFileDragState';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -159,6 +161,7 @@ interface LeftArtworkCanvasProps {
   mediaByElementId: Map<string, TexImageSource>;
   mediaVersion: number;
   onAddFile: (surfaceId: number, file: File) => void;
+  onUseRecent: (id: string) => void;
 }
 
 const CHECKERBOARD_STYLE: React.CSSProperties = {
@@ -174,6 +177,7 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
   mediaByElementId,
   mediaVersion,
   onAddFile,
+  onUseRecent,
 }) => {
   const isMobile = useIsMobile();
   const cut = useMatchCut();
@@ -444,10 +448,12 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
     firstPage.placements?.[0].object===secondPage.placements?.[0].object;
   const facing=pair ? (activeSurface===firstPage ? secondPage:firstPage) : undefined;
   const singleFlat = (scene.surfaces.length > 1 || joined) && !show3DCube;
-  const { control, selection, space } = designTokens;
+  const { control, layout, selection, space } = designTokens;
   const flatHeaderHeight = singleFlat && !isMobile ? control.icon + selection.rotateOffset + space[2] : 0;
   // The content box already excludes the wordmark, tools and panel padding.
-  const maxArtW = isMobile ? panelSize.w : panelSize.w * .93;
+  const railW = panelSize.w + 2 * layout.wordmark.left;
+  // Recent artworks sit beside the frame. Keep the same room on both sides so the frame stays centered.
+  const maxArtW = isMobile ? panelSize.w : railW - 2 * (control.icon + 2 * space[3]);
   const maxArtH = isMobile ? panelSize.h : Math.min(
     (panelSize.h - space[5]) * .92, panelSize.h - flatHeaderHeight,
   );
@@ -468,6 +474,9 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
   }
   const peerW=facing?Math.round(artH*facing.aspectRatio):0;
   const totalW=artW+(facing?peerW+gutter:0);
+  const sideGap = (railW - totalW) / 2;
+  const recentRight = show3DCube ? layout.wordmark.left : Math.min(layout.wordmark.left, (sideGap - control.icon) / 2);
+  const selected = activeSurface.elements.find(el => el.id === selectedElementId) ?? activeSurface.elements.at(-1);
   const clearTool = hasElements && (
     <IconButton aria-label="Clear canvas" title="Clear canvas"
       onPointerDown={e => e.stopPropagation()}
@@ -530,6 +539,9 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
           <div className="pointer-events-auto">{clearTool}</div>
         </div>
       )}
+
+      {!isMobile && <RecentArtworks currentId={recentId(selected?.media)} color={selectorFill}
+        height={panelSize.h} right={recentRight} onUse={onUseRecent} />}
 
       {/* Pure typographic 3D / Flat switcher matching "Mockups Ink" scale & tint (no pill) */}
       {!cubeUnavailable && hasBoxLayout(scene.surfaces) && scene.geometryMode === 'multi_face_3d' && scene.surfaces.length > 1 && (

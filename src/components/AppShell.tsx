@@ -25,12 +25,13 @@ import { LeftArtworkCanvas, preload3D } from './studio/LeftArtworkCanvas';
 import { deferredView, LoadingView } from './ui/DeferredView';
 import { CanvasInfoModal } from './studio/CanvasInfoModal';
 import { API_SHEET_HEIGHT, ApiKeySheet } from './modals/ApiKeySheet';
-import { loadCachedSelectionSession } from '../engine/storage';
+import { loadCachedSelectionSession, readRecentArtwork } from '../engine/storage';
 import { isMockupArchiveFile } from '../engine/mockupArchive';
 import { AccountMenu } from './account/AccountMenu';
 import { accountsAvailable } from '../store/useAccount';
 import { HistoryList, HistoryPreview } from './views/HistoryView';
 import { refreshHistory, useHistory } from '../store/useHistory';
+import { linkRecent, loadRecentArtworks, recentId, rememberArtwork } from '../store/useRecentArtworks';
 import { buildSceneMiniPalette } from '../engine/paletteUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useLoadFiles } from '../hooks/useLoadFiles';
@@ -199,6 +200,7 @@ export const AppShell: React.FC = () => {
   }, [stage, hasScene]);
 
   useEffect(connectBrowserHistory, []);
+  useEffect(() => { void loadRecentArtworks(); }, []);
 
   // Deliberate still splash intro: hold "Mockups Ink" completely motionless until the
   // display font is painted + a clean 900ms beat, then trigger the choreographed morph into Home.
@@ -420,17 +422,16 @@ export const AppShell: React.FC = () => {
     }
   }),[registerElementMedia]);
 
-  const handleAddFile = useCallback(
-    async (surfaceId: number, file: File) => {
-      const signal = projectSignal.current;
-      const surf = useAppStore.getState().scene?.surfaces.find(s => s.id === surfaceId);
-      if (!surf || !signal || signal.aborted) return;
+  /** Decodes a file and registers it for the canvas and the photo. Undefined once the project is gone. */
+  const importArtwork = useCallback(
+    async (file: File, aspect: number, signal: AbortSignal) => {
       let objectUrl: string | undefined;
       try {
         if (isVideoFile(file)) {
           const meta = await loadVideoMetadata(file);
           if (signal.aborted) return;
           objectUrl = URL.createObjectURL(file);
+          const type = file.type || 'video/mp4';
           const media: ArtworkMedia = {
             kind: 'video',
             name: 'Video',
@@ -438,55 +439,110 @@ export const AppShell: React.FC = () => {
             width: meta.width,
             height: meta.height,
             duration: meta.duration,
-            mimeType: file.type || 'video/mp4',
-            blob: file.slice(0, file.size, file.type),
+            mimeType: type,
+            blob: file.slice(0, file.size, type),
           };
-          const element = createFittedCanvasElement(media, surf.aspectRatio || 1);
+          const element = createFittedCanvasElement(media, aspect);
           await mountLiveVideoElement(element.id, objectUrl, signal);
-          if (signal.aborted) return;
-          addCanvasElement(surfaceId, element);
-          setMediaVersion((v) => v + 1);
-        } else {
-          // File.slice() still points at the user's file. Own the bytes so a later
-          // overwrite or removal cannot break the preview, autosave or export.
-          const type = /\.svg$/i.test(file.name) ? 'image/svg+xml' : file.type;
-          const blob = new Blob([await file.arrayBuffer()], { type });
-          if (signal.aborted) return;
-          const decoded = await decodeArtworkImage(blob);
-          if (signal.aborted) {
-            decoded.previewBitmap.close();
-            decoded.fullBitmap.close();
-            if (decoded.previewUrl) URL.revokeObjectURL(decoded.previewUrl);
-            return;
-          }
-          objectUrl = URL.createObjectURL(blob);
-          const media: ArtworkMedia = {
-            kind: 'image',
-            name: 'Artwork',
-            objectUrl,
-            previewUrl: decoded.previewUrl,
-            width: decoded.width,
-            height: decoded.height,
-            mimeType: blob.type || 'image/png',
-            blob,
-          };
-          const element = createFittedCanvasElement(media, surf.aspectRatio || 1);
-          staticBitmapsByElementIdRef.current.set(element.id, decoded.fullBitmap);
-          previewBitmapsByElementIdRef.current.set(element.id, decoded.previewBitmap);
-          mediaByElementIdRef.current.set(element.id, decoded.previewBitmap);
-          addCanvasElement(surfaceId, element);
-          setMediaVersion((v) => v + 1);
+          return signal.aborted ? undefined : element;
         }
+        // File.slice() still points at the user's file. Own the bytes so a later
+        // overwrite or removal cannot break the preview, autosave or export.
+        const type = /\.svg$/i.test(file.name) ? 'image/svg+xml' : file.type;
+        const blob = new Blob([await file.arrayBuffer()], { type });
+        if (signal.aborted) return;
+        const decoded = await decodeArtworkImage(blob);
+        if (signal.aborted) {
+          decoded.previewBitmap.close();
+          decoded.fullBitmap.close();
+          if (decoded.previewUrl) URL.revokeObjectURL(decoded.previewUrl);
+          return;
+        }
+        objectUrl = URL.createObjectURL(blob);
+        const media: ArtworkMedia = {
+          kind: 'image',
+          name: 'Artwork',
+          objectUrl,
+          previewUrl: decoded.previewUrl,
+          width: decoded.width,
+          height: decoded.height,
+          mimeType: blob.type || 'image/png',
+          blob,
+        };
+        const element = createFittedCanvasElement(media, aspect);
+        staticBitmapsByElementIdRef.current.set(element.id, decoded.fullBitmap);
+        previewBitmapsByElementIdRef.current.set(element.id, decoded.previewBitmap);
+        mediaByElementIdRef.current.set(element.id, decoded.previewBitmap);
+        return element;
       } catch (err) {
-        if (!signal.aborted) {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
-          notify(err instanceof Error ? err.message : 'Could not load artwork.', 'error');
-        }
+        if (signal.aborted) return;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        notify(err instanceof Error ? err.message : 'Could not load artwork.', 'error');
       } finally {
         if (signal.aborted && objectUrl) URL.revokeObjectURL(objectUrl);
       }
     },
-    [mountLiveVideoElement, addCanvasElement]
+    [mountLiveVideoElement]
+  );
+
+  const handleAddFile = useCallback(
+    async (surfaceId: number, file: File) => {
+      const signal = projectSignal.current;
+      const surf = useAppStore.getState().scene?.surfaces.find(s => s.id === surfaceId);
+      if (!surf || !signal || signal.aborted) return;
+      const element = await importArtwork(file, surf.aspectRatio || 1, signal);
+      if (!element) return;
+      addCanvasElement(surfaceId, element);
+      setMediaVersion((v) => v + 1);
+      void rememberArtwork(element.media, previewBitmapsByElementIdRef.current.get(element.id) ?? videoByElementIdRef.current.get(element.id)!);
+    },
+    [importArtwork, addCanvasElement]
+  );
+
+  const recentRequest = useRef(0);
+  /** Swaps the selected artwork, or the top one, for a recent one. */
+  const handleUseRecent = useCallback(
+    async (id: string) => {
+      const signal = projectSignal.current;
+      const request = ++recentRequest.current;
+      const target = () => {
+        const { scene, activeSurfaceId, selectedElementId } = useAppStore.getState();
+        const surface = scene?.surfaces.find(s => s.id === activeSurfaceId) ?? scene?.surfaces[0];
+        return { surface, current: surface?.elements.find(el => el.id === selectedElementId) ?? surface?.elements.at(-1) };
+      };
+      const { surface, current } = target();
+      if (!surface || !signal || signal.aborted || recentId(current?.media) === id) return;
+      const aspect = surface.aspectRatio || 1;
+
+      // Undo keeps earlier artwork decoded. Going back to one of those costs nothing.
+      const { scenes, historyPast, historyFuture } = useAppStore.getState();
+      const inUse = artworkIds(scenes);
+      const elements = [...historyPast, ...historyFuture].reverse().flatMap(entry => entry.scenes)
+        .flatMap(scene => scene.surfaces).flatMap(s => s.elements);
+      const kept = elements.find(el => recentId(el.media) === id && !inUse.has(el.id) && mediaByElementIdRef.current.has(el.id));
+
+      let next = kept && { ...createFittedCanvasElement(kept.media, aspect), id: kept.id };
+      if (!next) {
+        const blob = await readRecentArtwork(id).catch(() => undefined);
+        if (signal.aborted) return;
+        if (!blob) return notify('This artwork is no longer available. Add it again.', 'error');
+        next = await importArtwork(new File([blob], '', { type: blob.type }), aspect, signal);
+        if (!next) return;
+        linkRecent(next.media, id);
+      }
+      // A later click wins. The canvas may also have changed while this one was decoding.
+      const now = target();
+      if (request !== recentRequest.current || now.surface?.id !== surface.id) return;
+      if (now.current) {
+        // Versions of one design keep the size and place already set for them.
+        const { media, x, y, width, height, rotation, opacity } = now.current;
+        const ratio = (media.width / media.height) / (next.media.width / next.media.height);
+        next = { ...next, opacity, ...(Math.abs(ratio - 1) < .01 && { x, y, width, height, rotation }) };
+      }
+      addCanvasElement(surface.id, next, now.current?.id);
+      setMediaVersion((v) => v + 1);
+    },
+    [importArtwork, addCanvasElement]
   );
 
   useEffect(() => {
@@ -794,6 +850,7 @@ export const AppShell: React.FC = () => {
                   mediaByElementId={mediaByElementIdRef.current}
                   mediaVersion={mediaVersion}
                   onAddFile={(id, f) => void handleAddFile(id, f)}
+                  onUseRecent={handleUseRecent}
                 />
               ) : <LoadingView label="Loading artwork" />}
             </motion.div>

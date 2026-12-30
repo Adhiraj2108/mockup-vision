@@ -417,6 +417,25 @@
 }
 .layer-strip button[data-source-start] { margin-left: var(--ui-space-2); }
 .layer-strip button[aria-selected=true] { flex-basis: var(--ui-control-trigger); }
+/* Below the selection handles, which can reach past the frame. */
+.recent-artworks {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+/* The 3D canvas fills the panel and would take the clicks. */
+[data-art-mode="cube"] .recent-artworks { z-index: 1; }
+.recent-artworks button {
+  width: var(--ui-control-icon);
+  height: var(--ui-control-icon);
+  border-radius: var(--ui-space-2);
+  overflow: hidden;
+  background: var(--ui-color-neutral);
+  cursor: pointer;
+}
+.recent-artworks button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 2px; }
+.recent-artworks img { width: 100%; height: 100%; object-fit: cover; }
 .layer-thumb {
   position: relative;
   display: grid;

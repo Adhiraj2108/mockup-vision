@@ -233,7 +233,8 @@ interface AppState {
   }) => void;
 
   // Canvas Object & History actions
-  addCanvasElement: (surfaceId: number, element: CanvasElement) => void;
+  /** `replaceId` swaps an element in place instead of adding a layer. */
+  addCanvasElement: (surfaceId: number, element: CanvasElement, replaceId?: string) => void;
   updateCanvasElement: (
     surfaceId: number,
     elementId: string,
@@ -593,7 +594,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
 
   },
-  addCanvasElement: (surfaceId, element) =>
+  addCanvasElement: (surfaceId, element, replaceId) =>
     set((s) => {
       if (!s.scene?.surfaces.some(surface => surface.id === surfaceId)) return s;
       return {
@@ -605,8 +606,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...s.scene,
           surfaces: s.scene.surfaces.map((surf) => {
             if (surf.id !== surfaceId) return surf;
-            const elements = [...surf.elements, element];
-            return { ...surf, elements, media: element.media };
+            const elements = surf.elements.some(el => el.id === replaceId)
+              ? surf.elements.map(el => el.id === replaceId ? element : el) : [...surf.elements, element];
+            return { ...surf, elements, media: elements.at(-1)!.media };
           }),
         },
       };

@@ -36,6 +36,8 @@ Choose **Load mockup** or drop a `.mckp` file anywhere in the app to open it dir
 
 Click or tap the stack of photos beside the key icon on Home, then choose one of the seven examples. Press Escape or click outside to fold the stack. Only the selected project downloads. The examples need no API key. An example joins History when you first edit it. Clear the sample artwork, then tap or click the empty canvas to add your design.
 
+The last eight designs you added stay as squares beside the frame, in every mockup on this computer. Click one to swap it in. A version with the same proportions keeps the size and position you set. Artwork over 50 MB is not kept there, and phones do not show the squares. While you resize, the edges stick to the frame.
+
 Use Cmd/Ctrl+Z to undo and Cmd/Ctrl+Shift+Z or Ctrl+Y to redo. A crop, corner adjustment or drag counts as one gesture. History follows edits across photos. Cmd/Ctrl+S opens the editable project format. Edits save to History automatically. The editor warns you before leaving only if that save fails.
 
 ## History
