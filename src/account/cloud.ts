@@ -14,7 +14,9 @@ export interface AccountUser { id: string; name: string; email: string; photo: s
 const MONTH = 30 * 86_400_000;
 
 function describe(user: User): AccountUser {
-  const photo = /^https:\/\/lh3\.googleusercontent\.com\//.test(user.photoURL ?? '') ? user.photoURL! : '';
+  // The Google entry is renewed at every login. The copy on the user can stay as it was at the first one.
+  const url = user.providerData[0]?.photoURL ?? user.photoURL ?? '';
+  const photo = /^https:\/\/lh3\.googleusercontent\.com\//.test(url) ? url : '';
   return { id: user.uid, name: user.displayName ?? '', email: user.email ?? '', photo };
 }
 
