@@ -97,7 +97,7 @@ async function renderPictures() {
         const picture = await renderHistoryPicture(await loadProject(next.id), next.revision);
         await saveHistoryPicture(next.id, picture);
       } catch {
-        useHistory.setState({ failed: [...failed, next.revision] });
+        useHistory.setState(s => ({ failed: [...s.failed, next.revision] }));
       }
       show(await listHistory());
     }

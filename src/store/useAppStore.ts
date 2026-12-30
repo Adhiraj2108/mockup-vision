@@ -208,7 +208,7 @@ interface AppState {
   setErrorMessage: (msg: string | null) => void;
 
   openSceneInStudio: (scene: MockupScene, opts?: { markUnsaved?: boolean }) => void;
-  requestOpenProject: (project: MockupProject) => void;
+  requestOpenProject: (project: MockupProject) => Promise<void>;
   openProjectInStudio: (project: MockupProject, opts?: {
     markUnsaved?: boolean; previewOnly?: boolean;
     /** From History. `exporting` loads the project behind the export menu without leaving the list. */
@@ -446,7 +446,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   openSceneInStudio: (scene, opts) =>
     get().openProjectInStudio({ scenes: [scene], activeSceneId: scene.id, layout: 'carousel' }, opts),
 
-  requestOpenProject: (project) => {
+  requestOpenProject: async (project) => {
+    // Learn whether the last edits reached History while this project is still open.
+    if (get().stage === 'studio' && get().hasUnsavedChanges) await flushHistory();
     const state = get();
     if (state.stage === 'studio' && state.hasUnsavedChanges && !state.historySaved) {
       set({
@@ -908,9 +910,14 @@ function queueSave(state: AppState) {
       if (!persisted) { persisted = true; void navigator.storage?.persist?.().catch(() => {}); }
     } catch (error) {
       saved = false;
+      const { projectId, stage } = useAppStore.getState();
       notify(error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'This browser is out of space. Delete old mockups in History or download this one.'
-        : 'Could not save to History. Download this mockup to keep it.', 'error');
+        : 'Could not save to History. Download this mockup to keep it.', 'error',
+      // Already left Studio, but the edits are still in memory.
+      projectId === id && stage !== 'studio'
+        ? { label: 'Reopen', run: () => { if (useAppStore.getState().projectId === id) useAppStore.getState().setStage('studio'); } }
+        : undefined);
     }
     useAppStore.setState(s => s.projectId !== id ? s : {
       historySaved: saved, ...(saved && s.scenes === project.scenes && { hasUnsavedChanges: false }),

@@ -60,7 +60,7 @@ export function useLoadFiles() {
             return;
           }
           useAiConsent.getState().decide?.(false);
-          if (partIndex === undefined) state.requestOpenProject(project);
+          if (partIndex === undefined) await state.requestOpenProject(project);
           else state.openProjectInStudio(project, { markUnsaved: true });
           return;
         } catch (error) {

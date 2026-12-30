@@ -686,7 +686,7 @@
   .history-delete { opacity: 0; }
   .history-item:is(:hover, :focus-within) .history-delete { opacity: 1; }
   .history[data-view="list"] .history-delete:hover { color: var(--ui-ink); }
-  /* Ready the layer before the button grows, so its icon never jumps. Limited to the hovered item to save memory. */
+  /* Ready the layer before the button grows, so its icon never jumps. Limited to the hovered item and the two view buttons to save memory. */
   .history-item:hover .btn-tactile, .history-switch .btn-tactile { will-change: transform; }
 }
 

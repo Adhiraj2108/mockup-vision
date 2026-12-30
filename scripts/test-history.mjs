@@ -9,7 +9,7 @@ const vite = await createServer({
 });
 const oldRevoke = URL.revokeObjectURL;
 try {
-  const { useAppStore, getCurrentProject, beginLoad } = await vite.ssrLoadModule('/src/store/useAppStore.ts');
+  const { useAppStore, flushHistory, getCurrentProject, beginLoad } = await vite.ssrLoadModule('/src/store/useAppStore.ts');
   const { wasmEngine } = await vite.ssrLoadModule('/src/engine/wasm/client.ts');
   let nextTimer = 0;
   const autosaves = new Set();
@@ -163,19 +163,19 @@ try {
   assert.equal(state().hasUnsavedChanges, true, 'new projects stay unsaved until explicitly saved');
   assert.doesNotThrow(() => structuredClone(getCurrentProject()));
   const drop = id => editor.requestOpenProject({ scenes: [scene(id)], activeSceneId: id, layout: 'carousel' });
-  drop('cancelled');
+  await drop('cancelled');
   assert.equal(state().scene.id, 'new');
   editor.cancelUnsavedExit();
   assert.equal(state().hasUnsavedChanges, true);
   assert.ok(released.has('blob:cancelled') && !released.has('blob:new'));
-  drop('superseded');
-  drop('confirmed');
+  await drop('superseded');
+  await drop('confirmed');
   assert.ok(released.has('blob:superseded'));
   editor.confirmLeaveWithoutSaving();
   assert.equal(state().scene.id, 'confirmed');
   assert.ok(released.has('blob:new') && !released.has('blob:confirmed'));
   assert.equal(state().hasUnsavedChanges, false);
-  drop('direct');
+  await drop('direct');
   assert.equal(state().scene.id, 'direct');
   assert.equal(state().unsavedExitTarget, null);
   assert.equal(state().pendingLoad, null);
@@ -190,6 +190,22 @@ try {
   assert.equal(state().unsavedExitTarget, null);
   assert.notEqual(state().stage, 'studio');
   editor.setStage('studio');
+  // There is no IndexedDB here, so this save fails while another file is opening.
+  editor.setSceneName('Not saved yet');
+  assert.equal(state().historySaved, true);
+  await drop('replacement');
+  assert.equal(state().scene.name, 'Not saved yet', 'a failed save keeps the edits open');
+  assert.equal(typeof state().unsavedExitTarget, 'object');
+  editor.cancelUnsavedExit();
+  // The same failure after leaving offers a way back to the edits.
+  useAppStore.setState({ historySaved: true });
+  editor.setSceneName('Left too soon');
+  editor.goBack();
+  assert.notEqual(state().stage, 'studio');
+  await flushHistory();
+  const { useNotificationStore } = await vite.ssrLoadModule('/src/store/useNotificationStore.ts');
+  useNotificationStore.getState().notices.find(n => n.action?.label === 'Reopen').action.run();
+  assert.deepEqual([state().stage, state().scene.name, state().hasUnsavedChanges], ['studio', 'Left too soon', true]);
   editor.setSceneName('Failed');
   useAppStore.setState({ historySaved: false });
   editor.goBack();

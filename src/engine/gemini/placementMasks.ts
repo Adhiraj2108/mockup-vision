@@ -48,7 +48,7 @@ export function quad(points?: number[][]): Quad | null {
 /** A readable title such as "Notebook on leather chair". Falls back to the product when there is none. */
 export function mockupName(a: StructuralAnalysis): string {
   const clean = (value: unknown) => typeof value !== 'string' ? '' : value.normalize('NFC')
-    .replace(/[^\p{L}\p{N}&' ]+/gu, ' ').trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 48).trim();
+    .replace(/[^\p{L}\p{M}\p{N}&' ]+/gu, ' ').trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 48).trim();
   const title = clean(a.recommendedName);
   const name = (title && !/^studio mockup$/i.test(title) ? title : clean(a.placements?.[0]?.product)) || 'Mockup';
   return name[0].toUpperCase() + name.slice(1);
