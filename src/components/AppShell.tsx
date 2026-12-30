@@ -61,6 +61,12 @@ function releaseVideo(video: HTMLVideoElement) {
 
 const STUDIO_RAIL = 41.1;
 
+/** Title sizes on Home and on every page after it. */
+const HOME_TITLE = .525;
+const PAGE_TITLE = .145;
+/** "Mockup.Vision" becomes "History" once 70% of the way down. */
+const HISTORY_TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
+
 const StudioBoard = deferredView(() => import('./studio/StudioBoard').then(m => m.StudioBoard), 'Loading preview');
 const SelectVariationView = deferredView(() => import('./views/SelectVariationView').then(m => m.SelectVariationView), 'Loading variations');
 
@@ -101,6 +107,14 @@ export const AppShell: React.FC = () => {
   }, [stage, pending3D, fileLoader.reading, fileLoader.openingExample]);
 
   const [mobileTrayExpanded, setMobileTrayExpanded] = useState(false);
+  const previousStage = useAppStore(s => s.previousStage);
+  const [titleShrunk, setTitleShrunk] = useState(false);
+
+  useEffect(() => {
+    if (stage === 'home') setTitleShrunk(false);
+    // A phone has no shrinking title. Widening the window later must not wait for one.
+    else if (isMobile) setTitleShrunk(true);
+  }, [stage, isMobile]);
 
   useEffect(() => {
     if (stage !== 'home' && !useAppStore.getState().stagePath.includes('create')) createDraft.current = '';
@@ -562,7 +576,9 @@ export const AppShell: React.FC = () => {
           : '#636262';
 
   const wordmarkScale =
-    stage === 'initial_load' ? 1 : stage === 'home' ? 0.525 : 0.145;
+    stage === 'initial_load' ? 1 : stage === 'home' ? HOME_TITLE : PAGE_TITLE;
+  // From Home, the name changes on the way down. Everywhere else the title is already small.
+  const showHistoryTitle = stage === 'history' && (titleShrunk || cut.reduced || previousStage !== 'home');
 
   const railTitle = (() => {
     if (stage === 'create') return 'Create';
@@ -639,6 +655,9 @@ export const AppShell: React.FC = () => {
                 color: wordmarkColor,
               }}
               transition={apiModalOpen ? DRAWER_CURVE : splitCut ? panelTransition : SNAP_WORDMARK}
+              onUpdate={({ scale }) => {
+                if (stage === 'history' && !titleShrunk && Number(scale) <= HISTORY_TITLE_SWAP) setTitleShrunk(true);
+              }}
               style={{ transformOrigin: 'top left' }}
               onClick={(e) => {
                 if (stage === 'initial_load') {
@@ -653,7 +672,7 @@ export const AppShell: React.FC = () => {
               }`}
             >
               <h1 aria-label={stage === 'history' ? 'History' : 'Mockup Vision'} className="font-display font-normal ui-type-brand">
-                {stage === 'history' ? 'History' : <Wordmark />}
+                {showHistoryTitle ? 'History' : <Wordmark />}
               </h1>
             </motion.div>
           )}
