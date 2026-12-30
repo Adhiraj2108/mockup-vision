@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
 import { designTokens } from '../../design/tokens';
 import { groupHistory, type HistoryItem } from '../../engine/history';
@@ -63,7 +63,8 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
   const scroller = useRef<HTMLDivElement>(null);
   const loaded = items !== null;
   // Deleting the last mockup shows the line right away.
-  const [openedEmpty] = useState(!items?.length);
+  const hadItems = useRef(false);
+  if (items?.length) hadItems.current = true;
   // From Home the whole list already slides in.
   const settled = useRef(!wait);
   useEffect(() => { settled.current = true; }, []);
@@ -90,7 +91,7 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
           <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
         </section>)}
       </motion.div>
-      {items?.length === 0 && <motion.div initial={wait && openedEmpty && start} animate={{ y: 0, opacity: 1 }} transition={EMPTY_LINE}>
+      {items?.length === 0 && <motion.div initial={wait && !hadItems.current && start} animate={{ y: 0, opacity: 1 }} transition={EMPTY_LINE}>
         <h3 className="history-empty font-display ui-type-title">No mockups yet</h3>
       </motion.div>}
     </motion.div>
