@@ -79,7 +79,7 @@ export async function unpackProject(manifest: Blob, load: (name: string) => Prom
   }
   const unpack = (value: Value) => value === null || typeof value !== 'object' ? value : 'r' in value ? made[value.r] : Number(value.x);
   nodes.forEach((node, index) => {
-    if ('a' in node) (made[index] as unknown[]).push(...node.a.map(unpack));
+    if ('a' in node) for (const value of node.a) (made[index] as unknown[]).push(unpack(value));
     else if ('o' in node) for (const [key, value] of Object.entries(node.o)) {
       if (key !== '__proto__') (made[index] as Record<string, unknown>)[key] = unpack(value);
     }

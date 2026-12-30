@@ -48,6 +48,12 @@ try {
   assert.equal(a.surfaces[0].media.blob.type, 'image/png');
   assert.deepEqual([...a.layers.uvField.data], [.5, 2]);
 
+  const long = project();
+  long.scenes[0].mesh = Array.from({ length: 200_000 }, (_, i) => i);
+  const longPacked = await packProject(long);
+  const longBack = await unpackProject(longPacked.files.get(longPacked.project), async name => longPacked.files.get(name));
+  assert.equal(longBack.scenes[0].mesh.at(-1), 199_999, 'long lists survive');
+
   function makeCloud() {
     const docs = new Map(), files = new Map();
     const cloud = { docs, files, puts: 0, async list() { return structuredClone([...docs.values()]); },
@@ -94,7 +100,10 @@ try {
   await sync(one); await sync(two);
   assert.equal(cloud.puts, uploads, 'nothing to do, nothing sent');
   two.save('m', 'Second');
+  const picture = { revision: 'old', width: 1, height: 1, full: new Blob(['f']), thumb: new Blob(['t']) };
+  one.entries.get('m').item.picture = picture;
   await sync(two); await sync(one);
+  assert.equal(one.entries.get('m').item.picture, picture, 'the previous picture stays until the new one is ready');
   assert.deepEqual(one.names(), ['Sample', 'Second']);
   assert.equal(cloud.puts, uploads + 1, 'an edit does not upload the photos again');
 

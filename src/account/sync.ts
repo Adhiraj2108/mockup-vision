@@ -99,7 +99,10 @@ export async function syncHistory(cloud: Cloud, local: Local, onProgress: (done:
   };
   const download = async (remote: RemoteMockup, expected: string | undefined) => {
     if (await local.isOpen(remote.id)) { result.waiting++; return; }
-    const { item, project } = await receive(remote, expected ? (await local.read(remote.id))?.project : undefined);
+    const before = expected ? await local.read(remote.id) : undefined;
+    const { item, project } = await receive(remote, before?.project);
+    // Show the previous picture until the new one is rendered, as after an edit made here.
+    item.picture ??= before?.item.picture;
     if (!await local.isOpen(remote.id) && await local.replace(item, project, expected)) result.changed = true;
     else result.waiting++;
   };

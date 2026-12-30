@@ -94,6 +94,7 @@ let rendering = false;
 async function renderPictures() {
   if (rendering) return;
   rendering = true;
+  let rendered = false;
   try {
     while (idle()) {
       const { items, selectedId, failed } = useHistory.getState();
@@ -104,16 +105,17 @@ async function renderPictures() {
         const { renderHistoryPicture } = await import('../engine/historyPicture');
         const picture = await renderHistoryPicture(await loadProject(next.id), next.revision);
         await saveHistoryPicture(next.id, picture);
+        rendered = true;
       } catch {
         useHistory.setState(s => ({ failed: [...s.failed, next.revision] }));
       }
       show(await listHistory());
-      requestSync();
     }
   } catch {
     // The next visit tries again.
   } finally {
     rendering = false;
+    if (rendered) requestSync();
   }
 }
 

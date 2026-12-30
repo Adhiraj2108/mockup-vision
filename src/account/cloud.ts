@@ -40,7 +40,7 @@ export function connect(config: AccountConfig) {
         if (auth.currentUser?.uid !== uid) throw new SyncStopped('out');
         const code = (error as { code?: string }).code ?? '';
         if (code === 'permission-denied' || code === 'unauthenticated') throw new SyncStopped('denied');
-        if (!navigator.onLine || error instanceof TypeError || /unavailable|network|retry-limit|deadline/.test(code)
+        if (!navigator.onLine || /unavailable|network|retry-limit|deadline/.test(code)
           || /failed to fetch|load failed|networkerror/i.test(String(error))) throw new SyncStopped('offline');
         throw error;
       }
@@ -89,13 +89,18 @@ export function connect(config: AccountConfig) {
         // Read the list again: only files nothing refers to right now may be touched.
         const used = new Set((await read()).flatMap(({ project, files, picture }) => [project, ...files, ...picture ? [picture.full, picture.thumb] : []]));
         const change: Record<string, unknown> = {};
-        for (const name of Object.keys(marks)) if (used.has(name)) change[name] = deleteField();
+        const present = new Set(names);
+        for (const name of Object.keys(marks)) if (used.has(name) || !present.has(name)) change[name] = deleteField();
         for (const name of names) {
           if (used.has(name)) continue;
           if (!marks[name]) change[name] = serverTimestamp();
           else if (marks[name].toMillis() < before) {
-            await run(() => deleteObject(ref(files, name)));
-            change[name] = deleteField();
+            try {
+              await run(() => deleteObject(ref(files, name)));
+              change[name] = deleteField();
+            } catch (error) {
+              if (error instanceof SyncStopped) throw error; // Otherwise the next day tries this file again.
+            }
           }
         }
         if (Object.keys(change).length) await run(() => setDoc(unused, change, { merge: true }));
