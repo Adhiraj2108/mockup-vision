@@ -24,7 +24,7 @@ export interface CachedSelectionSession {
   savedAt: number;
 }
 
-// Keep the original storage names so Mockup Vision can reopen existing sessions and API keys.
+// Keep the original storage names so the app can reopen existing sessions and API keys.
 const API_KEY_STORAGE = 'mockup_creator_gemini_api_key_v1';
 const DB_NAME = 'mockup_creator_cache_v1';
 const STORE_NAME = 'sessions';

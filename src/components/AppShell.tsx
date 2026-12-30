@@ -64,7 +64,7 @@ const STUDIO_RAIL = 41.1;
 /** Title sizes on Home and on every page after it. */
 const HOME_TITLE = .525;
 const PAGE_TITLE = .145;
-/** "Mockup.Vision" becomes "History" once 70% of the way down. */
+/** "Mockups.Ink" becomes "History" once 70% of the way down. */
 const HISTORY_TITLE_SWAP = HOME_TITLE + (PAGE_TITLE - HOME_TITLE) * .7;
 
 const StudioBoard = deferredView(() => import('./studio/StudioBoard').then(m => m.StudioBoard), 'Loading preview');
@@ -196,7 +196,7 @@ export const AppShell: React.FC = () => {
 
   useEffect(connectBrowserHistory, []);
 
-  // Deliberate still splash intro: hold "Mockup Vision" completely motionless until the
+  // Deliberate still splash intro: hold "Mockups Ink" completely motionless until the
   // display font is painted + a clean 900ms beat, then trigger the choreographed morph into Home.
   useEffect(() => {
     if (stage !== 'initial_load') return;
@@ -671,7 +671,7 @@ export const AppShell: React.FC = () => {
                 stage !== 'initial_load' && stage !== 'home' ? 'cursor-pointer' : ''
               }`}
             >
-              <h1 aria-label={stage === 'history' ? 'History' : 'Mockup Vision'} className="font-display font-normal ui-type-brand">
+              <h1 aria-label={stage === 'history' ? 'History' : 'Mockups Ink'} className="font-display font-normal ui-type-brand">
                 {showHistoryTitle ? 'History' : <Wordmark />}
               </h1>
             </motion.div>
@@ -692,7 +692,7 @@ export const AppShell: React.FC = () => {
                     transition={SNAP_WORDMARK}
                     style={{ transformOrigin: 'top left' }}
                   >
-                    <h1 aria-label="Mockup Vision" className="font-display font-normal ui-type-brand-mobile">
+                    <h1 aria-label="Mockups Ink" className="font-display font-normal ui-type-brand-mobile">
                       <Wordmark />
                     </h1>
                   </motion.div>
@@ -711,7 +711,7 @@ export const AppShell: React.FC = () => {
                       <Icon name="back" />
                     </button>
                     <button
-                      aria-label="Mockup Vision"
+                      aria-label="Mockups Ink"
                       onClick={() => setStage('home')}
                       style={{ color: wordmarkColor }}
                       className="font-display ui-type-choice leading-[0.92] tracking-[-0.02em] text-left cursor-pointer"

@@ -18,7 +18,7 @@ Geometry inside the artwork canvas, perspective transforms and exported pixel di
 
 ## Wordmark
 
-Use [Wordmark](../components/Wordmark.tsx) for the two-line logo. Keep the period after `Mockup.` and capitalize `Vision` on the second line. Use `Mockup Vision` for titles, accessible names and running text.
+Use [Wordmark](../components/Wordmark.tsx) for the two-line logo. Keep the period after `Mockups.` and capitalize `Ink` on the second line. Use `Mockups Ink` for titles, accessible names and running text.
 
 ## Icons
 

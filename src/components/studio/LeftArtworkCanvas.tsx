@@ -531,7 +531,7 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
         </div>
       )}
 
-      {/* Pure typographic 3D / Flat switcher matching "Mockup Vision" scale & tint (no pill) */}
+      {/* Pure typographic 3D / Flat switcher matching "Mockups Ink" scale & tint (no pill) */}
       {!cubeUnavailable && hasBoxLayout(scene.surfaces) && scene.geometryMode === 'multi_face_3d' && scene.surfaces.length > 1 && (
         <div
           className={`absolute z-30 flex items-baseline select-none ${
