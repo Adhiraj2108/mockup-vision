@@ -785,7 +785,7 @@ async function assemble(
   const url = (blob?: Blob) => (blob ? URL.createObjectURL(blob) : undefined);
   return {
     id: previous?.id ?? crypto.randomUUID(),
-    name: previous?.name ?? 'studio-mockup',
+    name: previous?.name ?? analysis.recommendedName,
     createdAt: previous?.createdAt ?? new Date().toISOString(),
     geometryMode: analysis.geometryMode,
     material,

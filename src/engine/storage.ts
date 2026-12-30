@@ -2,15 +2,18 @@ import { calibrateBox } from './three/boxGeometry';
 import { cleanSession } from './privacy';
 import { restoreBlankTemplate } from './gemini/template';
 import { validatedSavedCutout } from './gemini/perception';
+import { mockupName } from './gemini/placementMasks';
 /**
  * Local-only persistence:
  * - Gemini API key lives strictly in localStorage (never leaves the user's browser except directly to Google API).
- * - IndexedDB stores the editable project directly, including shared Blobs. Older sessions contain an archive.
+ * - IndexedDB stores every editable project directly, including shared Blobs. The list and its pictures
+ *   live in a separate store, so opening History never reads the projects.
  */
 
 import type { AspectRatioOption, TargetResolution, MockupProject } from '../types/mockup';
+import { describeProject, type HistoryItem, type HistoryPicture } from './history';
 
-export type CachedSessionKind = 'studio' | 'select_variation';
+type CachedSessionKind = 'studio' | 'select_variation';
 
 export interface CachedSelectionSession {
   aspectRatio: AspectRatioOption;
@@ -25,6 +28,8 @@ export interface CachedSelectionSession {
 const API_KEY_STORAGE = 'mockup_creator_gemini_api_key_v1';
 const DB_NAME = 'mockup_creator_cache_v1';
 const STORE_NAME = 'sessions';
+const HISTORY = 'history';
+const PROJECTS = 'projects';
 
 export function loadLocalApiKey(): string {
   try {
@@ -49,13 +54,15 @@ export function saveLocalApiKey(key: string): void {
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open(DB_NAME, 3);
+    req.onupgradeneeded = ({ oldVersion }) => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
-        return;
+      if (oldVersion < 3) {
+        db.createObjectStore(HISTORY, { keyPath: 'id' });
+        db.createObjectStore(PROJECTS);
       }
+      if (!oldVersion) db.createObjectStore(STORE_NAME);
+      if (oldVersion !== 1) return;
       // Upgrade both sessions atomically, even if only one will be reopened.
       const store = req.transaction!.objectStore(STORE_NAME);
       for (const key of ['last_scene', 'last_variations']) {
@@ -75,53 +82,133 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function cacheLastProject(project: MockupProject): Promise<void> {
+/** Resolves once the data is on disk. Running out of space aborts the transaction, so the caller hears about it. */
+async function transact<T>(
+  stores: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction, done: (value: T) => void) => void,
+): Promise<T | undefined> {
+  const db = await openDb();
   try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.delete('legacy_archive');
-      store.put(cleanSession(project), 'last_scene');
-      store.put('studio' as CachedSessionKind, 'last_session_kind');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      let result: T | undefined;
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error ?? new Error('Storage unavailable.'));
+      run(tx, value => { result = value; });
     });
+  } finally {
     db.close();
-  } catch {
-    // Cache is best-effort
   }
 }
 
-export async function loadCachedProject(): Promise<Blob | MockupProject | null> {
-  try {
-    const db = await openDb();
-    const result = await new Promise<Blob | MockupProject | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get('last_scene');
-      req.onsuccess = () => resolve((req.result as Blob | MockupProject) || null);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    if (result && !(result instanceof Blob)) {
-      for (const scene of result.scenes) {
-        const { layers } = scene;
-        if (scene.geometryMode === 'multi_face_3d') {
-          scene.surfaces = calibrateBox(scene.surfaces, scene.masterWidth, scene.masterHeight);
-        }
-        layers.objectMaskBlob = await validatedSavedCutout(layers.maskBlob, layers.objectMaskBlob, layers.perception);
-        if (!layers.objectMaskBlob) {
-          delete layers.objectMaskUrl;
-          delete layers.objectBbox;
-          scene.transparentBg = false;
-        }
-        layers.masterBlob = await restoreBlankTemplate(layers.masterBlob, layers.maskBlob, layers.perception, layers.objectMaskBlob);
+/** With `onlyIfNew`, a file whose photos are already in History waits for its first edit. */
+export async function saveProject(id: string, project: MockupProject, { onlyIfNew = false, latest = true } = {}) {
+  await transact([HISTORY, PROJECTS, STORE_NAME], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const all = history.getAll();
+    all.onsuccess = () => {
+      const items = all.result as HistoryItem[];
+      const known = (item: HistoryItem) => item.id !== id && !item.deletedAt
+        && project.scenes.every(scene => item.sceneIds.includes(scene.id));
+      if (onlyIfNew && items.some(known)) return;
+      history.put(describeProject(id, project, items.find(item => item.id === id)));
+      tx.objectStore(PROJECTS).put(cleanSession(project), id);
+      if (latest) tx.objectStore(STORE_NAME).put('studio' as CachedSessionKind, 'last_session_kind');
+    };
+  });
+}
+
+export async function listHistory(): Promise<HistoryItem[]> {
+  return await transact<HistoryItem[]>([HISTORY], 'readonly', (tx, done) => {
+    const all = tx.objectStore(HISTORY).getAll();
+    all.onsuccess = () => done(all.result);
+  }) ?? [];
+}
+
+function updateItem(id: string, change: (item: HistoryItem) => HistoryItem | undefined) {
+  return transact([HISTORY], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const current = history.get(id);
+    current.onsuccess = () => {
+      const next = current.result && change(current.result);
+      if (next) history.put(next);
+    };
+  });
+}
+
+/** A picture finished after a newer save is dropped. The next pass renders that save. */
+export function saveHistoryPicture(id: string, picture: HistoryPicture) {
+  return updateItem(id, item => item.revision === picture.revision ? { ...item, picture } : undefined);
+}
+
+export function setHistoryDeleted(id: string, deleted: boolean) {
+  return updateItem(id, item => ({ ...item, deletedAt: deleted ? Date.now() : undefined }));
+}
+
+/** Erases mockups whose Undo has expired, including any left behind by a closed tab. */
+export function eraseDeleted(before: number) {
+  return transact([HISTORY, PROJECTS], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const all = history.getAll();
+    all.onsuccess = () => {
+      for (const { id, deletedAt } of all.result as HistoryItem[]) {
+        if (!deletedAt || deletedAt > before) continue;
+        history.delete(id);
+        tx.objectStore(PROJECTS).delete(id);
       }
+    };
+  });
+}
+
+export async function loadProject(id: string): Promise<MockupProject> {
+  const project = await transact<MockupProject>([PROJECTS], 'readonly', (tx, done) => {
+    const saved = tx.objectStore(PROJECTS).get(id);
+    saved.onsuccess = () => done(saved.result);
+  });
+  if (!project) throw new Error('This mockup is no longer in History.');
+  await refreshLayers(project);
+  return project;
+}
+
+/** Bring projects saved by earlier versions up to date. */
+async function refreshLayers(project: MockupProject) {
+  for (const scene of project.scenes) {
+    const { layers } = scene;
+    if (scene.geometryMode === 'multi_face_3d') {
+      scene.surfaces = calibrateBox(scene.surfaces, scene.masterWidth, scene.masterHeight);
     }
-    return result;
-  } catch {
-    return null;
+    layers.objectMaskBlob = await validatedSavedCutout(layers.maskBlob, layers.objectMaskBlob, layers.perception);
+    if (!layers.objectMaskBlob) {
+      delete layers.objectMaskUrl;
+      delete layers.objectBbox;
+      scene.transparentBg = false;
+    }
+    layers.masterBlob = await restoreBlankTemplate(layers.masterBlob, layers.maskBlob, layers.perception, layers.objectMaskBlob);
   }
+}
+
+/** Earlier versions kept one project. Move it into History before removing the old copy. */
+export async function adoptLastSession() {
+  const read = () => transact<Blob | MockupProject>([STORE_NAME], 'readonly', (tx, done) => {
+    const last = tx.objectStore(STORE_NAME).get('last_scene');
+    last.onsuccess = () => done(last.result);
+  });
+  let last = await read();
+  if (!last) return;
+  if (last instanceof Blob) {
+    const db = await openDb();
+    try { await upgradeArchive(db); } finally { db.close(); }
+    const { importMockupProject } = await import('./mockupArchive');
+    const { releaseSceneUrls } = await import('./project');
+    last = await importMockupProject((await read()) as Blob);
+    for (const scene of last.scenes) releaseSceneUrls(scene, []);
+  }
+  for (const scene of last.scenes) {
+    const analysis = scene.layers.perception?.analysis;
+    if (analysis && scene.name === 'studio-mockup') scene.name = mockupName(analysis);
+  }
+  // The photo id keeps this to one entry if two tabs migrate at once.
+  await saveProject(last.scenes[0].id, last, { latest: false });
+  await transact([STORE_NAME], 'readwrite', tx => { tx.objectStore(STORE_NAME).delete('last_scene'); });
 }
 
 export async function cacheLastSelectionSession(session: CachedSelectionSession): Promise<void> {
@@ -189,52 +276,16 @@ async function upgradeArchive(db: IDBDatabase) {
   });
 }
 
-export async function getLastCachedSessionKind(): Promise<CachedSessionKind | null> {
+/** Generated previews that were never opened in Studio. They cost a request, so they stay recoverable. */
+export async function hasPendingSelection(): Promise<boolean> {
   try {
-    const db = await openDb();
-    try { await upgradeArchive(db); }
-    catch {
-      const { notify } = await import('../store/useNotificationStore');
-      notify('An old recovery file could not be cleaned. Save your work and clear site data on this device.', 'error');
-    }
-    const kind = await new Promise<CachedSessionKind | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
+    return await transact<boolean>([STORE_NAME], 'readonly', (tx, done) => {
       const store = tx.objectStore(STORE_NAME);
-      const reqKind = store.get('last_session_kind');
-      const reqScene = store.getKey('last_scene');
-      const reqVars = store.getKey('last_variations');
-      tx.oncomplete = () => {
-        const k = reqKind.result as CachedSessionKind | undefined;
-        if (k === 'select_variation' && reqVars.result) resolve('select_variation');
-        else if (k === 'studio' && reqScene.result) resolve('studio');
-        else if (reqScene.result) resolve('studio');
-        else if (reqVars.result) resolve('select_variation');
-        else resolve(null);
-      };
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-    return kind;
+      const kind = store.get('last_session_kind');
+      const saved = store.getKey('last_variations');
+      saved.onsuccess = () => done(kind.result === 'select_variation' && saved.result !== undefined);
+    }) ?? false;
   } catch {
-    return null;
-  }
-}
-
-export async function clearCachedMockup(): Promise<void> {
-  try {
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.delete('legacy_archive');
-      store.delete('last_scene');
-      store.delete('last_variations');
-      store.delete('last_session_kind');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
-    // Ignore
+    return false;
   }
 }

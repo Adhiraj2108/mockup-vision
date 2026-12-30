@@ -5,7 +5,7 @@ import { sceneUrls, shareArtwork } from '../engine/project';
 import {
   loadLocalApiKey,
   saveLocalApiKey,
-  cacheLastProject,
+  saveProject,
   cacheLastSelectionSession,
   type CachedSelectionSession,
 } from '../engine/storage';
@@ -168,6 +168,15 @@ interface AppState {
   hasUnsavedChanges: boolean;
   unsavedExitTarget: AppStage | 'window_close' | MockupProject | null;
 
+  // The entry in History that autosave writes to.
+  projectId: string;
+  /** The last autosave worked, so leaving Studio loses nothing. */
+  historySaved: boolean;
+  /** Opened unchanged from a file. Skip a second entry until the first edit. */
+  openedFile: boolean;
+  /** The finished picture stands in for the opening passes when a mockup comes from History. */
+  openingPicture: string | null;
+
   // Ephemeral identities stay out of the saved project and GPU lifecycle.
   editRevision: symbol;
   savedRevision: symbol | null;
@@ -200,7 +209,11 @@ interface AppState {
 
   openSceneInStudio: (scene: MockupScene, opts?: { markUnsaved?: boolean }) => void;
   requestOpenProject: (project: MockupProject) => void;
-  openProjectInStudio: (project: MockupProject, opts?: { markUnsaved?: boolean; previewOnly?: boolean }) => void;
+  openProjectInStudio: (project: MockupProject, opts?: {
+    markUnsaved?: boolean; previewOnly?: boolean;
+    /** From History. `exporting` loads the project behind the export menu without leaving the list. */
+    history?: { id: string; picture: string | null; exporting?: boolean };
+  }) => void;
   selectScene: (id: string) => void;
   deleteScene: (id: string) => void;
   setActiveSurfaceId: (id: number) => void;
@@ -287,6 +300,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   hasUnsavedChanges: false,
   unsavedExitTarget: null,
 
+  projectId: '',
+  historySaved: false,
+  openedFile: false,
+  openingPicture: null,
+
   editRevision: Symbol(),
   savedRevision: null,
   historyPast: [],
@@ -294,7 +312,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setStage: (stage, opts) =>
     set((s) => {
-      if (s.stage === 'studio' && stage !== 'studio' && s.scene && s.hasUnsavedChanges && !opts?.force) {
+      if (s.stage === 'studio' && stage !== 'studio' && s.scene && s.hasUnsavedChanges && !s.historySaved && !opts?.force) {
         return {
           unsavedExitTarget: stage,
           slidersOpen: false,
@@ -309,7 +327,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...closedLayers, slidersOpen: false, exportOpen: false, infoModalOpen: false,
           editPinsMode: false, selectedElementId: null, hasUnsavedChanges: false,
         }),
-        ...(stage === 'studio' && { hasUnsavedChanges: s.editRevision !== s.savedRevision }),
+        ...(s.stage === 'history' && { exportOpen: false }),
+        ...(stage === 'studio' && { hasUnsavedChanges: !s.historySaved && s.editRevision !== s.savedRevision }),
         unsavedExitTarget: null,
         errorMessage: opts?.keepError ? s.errorMessage : null,
       };
@@ -429,7 +448,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   requestOpenProject: (project) => {
     const state = get();
-    if (state.stage === 'studio' && state.hasUnsavedChanges) {
+    if (state.stage === 'studio' && state.hasUnsavedChanges && !state.historySaved) {
       set({
         unsavedExitTarget: project,
         pendingLoad: state.stagePath.includes('load') ? state.pendingLoad : null,
@@ -458,7 +477,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     const firstSurf = scene.surfaces[0];
     const lastEl = firstSurf?.elements[firstSurf.elements.length - 1];
     set({
-      ...visit(get(), 'studio'),
+      ...(!opts?.history?.exporting && visit(get(), 'studio')),
+      projectId: opts?.history?.id ?? crypto.randomUUID(),
+      historySaved: !!opts?.history,
+      openedFile: !opts?.history && !opts?.markUnsaved,
+      openingPicture: opts?.history?.picture ?? null,
       scene,
       scenes,
       projectRevision: get().projectRevision + 1,
@@ -469,7 +492,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       editPinsMode: false,
       ...closedLayers,
       slidersOpen: false,
-      exportOpen: false,
+      exportOpen: !!opts?.history?.exporting,
       infoModalOpen: false,
       editRevision,
       savedRevision: opts?.markUnsaved ? null : editRevision,
@@ -862,14 +885,46 @@ useAppStore.subscribe((state, previous) => {
 // Autosave only after edits settle. IndexedDB can clone shared artwork directly,
 // avoiding thumbnail generation and a full nested ZIP export on every pause.
 let cacheTimer = 0;
-useAppStore.subscribe((state, previous) => {
-  // Opening an example should not replace the last real session. Leave any
-  // pending save intact until the first edit turns the example into a project.
-  if (state.previewOnly || !state.scene || (state.scenes === previous.scenes
-    && state.scene.id === previous.scene?.id)) return;
+let persisted = false; // Ask the browser once to keep History when disk space runs low.
+let queued: { id: string; run: () => Promise<void> } | undefined;
+let writing = Promise.resolve();
+
+/** Write a waiting edit now. Resolves when History is up to date. */
+export function flushHistory() {
   window.clearTimeout(cacheTimer);
+  if (queued) writing = writing.then(queued.run);
+  queued = undefined;
+  return writing;
+}
+
+function queueSave(state: AppState) {
+  const id = state.projectId;
   const project = getCurrentProject();
-  cacheTimer = window.setTimeout(() => {
-    if (project.scenes.length) void cacheLastProject(project);
-  }, 800);
+  const onlyIfNew = state.openedFile && !state.historyPast.length;
+  queued = { id, run: async () => {
+    let saved = true;
+    try {
+      await saveProject(id, project, { onlyIfNew });
+      if (!persisted) { persisted = true; void navigator.storage?.persist?.().catch(() => {}); }
+    } catch (error) {
+      saved = false;
+      notify(error instanceof DOMException && error.name === 'QuotaExceededError'
+        ? 'This browser is out of space. Delete old mockups in History or download this one.'
+        : 'Could not save to History. Download this mockup to keep it.', 'error');
+    }
+    useAppStore.setState(s => s.projectId !== id ? s : {
+      historySaved: saved, ...(saved && s.scenes === project.scenes && { hasUnsavedChanges: false }),
+    });
+  } };
+  window.clearTimeout(cacheTimer);
+  cacheTimer = window.setTimeout(flushHistory, 800);
+}
+
+useAppStore.subscribe((state, previous) => {
+  // Never drop the last edits of a project that is being replaced or left.
+  if ((queued && queued.id !== state.projectId) || (previous.stage === 'studio' && state.stage !== 'studio')) void flushHistory();
+  // An example becomes a mockup with its first edit. Opening from History changes nothing.
+  if (state.previewOnly || !state.scene || (state.scenes === previous.scenes && state.scene.id === previous.scene?.id)
+    || (state.projectRevision !== previous.projectRevision && state.historySaved)) return;
+  queueSave(state);
 });

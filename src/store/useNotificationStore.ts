@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 
 export type NotificationTone = 'error' | 'success' | 'info';
-interface Notice { id: number; title: string; detail?: string; tone: NotificationTone }
+interface NoticeAction { label: string; run: () => void }
+interface Notice { id: number; title: string; detail?: string; tone: NotificationTone; action?: NoticeAction }
+export const ACTION_NOTICE_MS = 6000;
 let nextId = 0;
 export const useNotificationStore = create<{ host: HTMLElement | null; notices: Notice[]; dismiss: (id: number) => void }>((set) => ({
   host: null, notices: [], dismiss: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
 }));
 
-export function notify(message: string, tone: NotificationTone = 'info') {
+export function notify(message: string, tone: NotificationTone = 'info', action?: NoticeAction) {
   if (!message) return;
   let title = message;
   let detail: string | undefined;
@@ -21,10 +23,10 @@ export function notify(message: string, tone: NotificationTone = 'info') {
     detail = message;
   }
   const st = useNotificationStore.getState();
-  if (st.notices.some((n) => n.title === title && n.detail === detail)) return;
+  if (!action && st.notices.some((n) => n.title === title && n.detail === detail)) return;
   const id = ++nextId;
-  useNotificationStore.setState({ notices: [...st.notices.slice(-2), { id, title, detail, tone }] });
+  useNotificationStore.setState({ notices: [...st.notices.slice(-2), { id, title, detail, tone, action }] });
   const dismiss = () => useNotificationStore.getState().dismiss(id);
-  window.setTimeout(dismiss, tone === 'error' ? 6000 : 4500);
+  window.setTimeout(dismiss, action ? ACTION_NOTICE_MS : tone === 'error' ? 6000 : 4500);
   return dismiss;
 }

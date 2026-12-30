@@ -97,6 +97,8 @@ export async function renderMockupCanvas(opts: StillOptions) {
         if (done < totalTiles) await yieldExport();
       }
     }
+    // A lost context draws nothing and reports no error, which would pass as an empty picture.
+    if (tileCanvas.getContext('webgl2')?.isContextLost()) throw new Error('The graphics processor stopped responding. Try again.');
   } finally {
     renderer.dispose();
     // A temporary export context should never evict the live editor during a batch.

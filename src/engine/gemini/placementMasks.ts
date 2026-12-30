@@ -45,6 +45,15 @@ export function quad(points?: number[][]): Quad | null {
   return q;
 }
 
+/** A readable title such as "Notebook on leather chair". Falls back to the product when there is none. */
+export function mockupName(a: StructuralAnalysis): string {
+  const clean = (value: unknown) => typeof value !== 'string' ? '' : value.normalize('NFC')
+    .replace(/[^\p{L}\p{N}&' ]+/gu, ' ').trim().split(/\s+/).slice(0, 7).join(' ').slice(0, 48).trim();
+  const title = clean(a.recommendedName);
+  const name = (title && !/^studio mockup$/i.test(title) ? title : clean(a.placements?.[0]?.product)) || 'Mockup';
+  return name[0].toUpperCase() + name.slice(1);
+}
+
 /** Whitelist model output before saving or reusing it in map requests. */
 export function normalizeAnalysis(a: StructuralAnalysis): StructuralAnalysis {
   const count = a?.placements?.length ?? 0;
@@ -127,7 +136,7 @@ export function normalizeAnalysis(a: StructuralAnalysis): StructuralAnalysis {
       typeof a.objectDescription === 'string' ? a.objectDescription.slice(0, 800) : faces.join(', '),
     hasSpecularGlare: a.hasSpecularGlare === true,
     occluders: typeof a.occluders === 'string' ? a.occluders.slice(0, 400) : 'none',
-    recommendedName: 'studio-mockup',
+    recommendedName: mockupName(a),
   };
 }
 

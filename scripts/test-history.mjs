@@ -182,6 +182,48 @@ try {
   assert.equal(state().stage, 'studio');
   console.log('Project history, edit grouping, saved revisions, preview isolation and URL retention passed.');
 
+  // Leaving is safe once History has the project, and asks again if a save fails.
+  editor.clearSurfaceElements(1);
+  editor.setSceneName('Edited');
+  useAppStore.setState({ historySaved: true });
+  editor.goBack();
+  assert.equal(state().unsavedExitTarget, null);
+  assert.notEqual(state().stage, 'studio');
+  editor.setStage('studio');
+  editor.setSceneName('Failed');
+  useAppStore.setState({ historySaved: false });
+  editor.goBack();
+  assert.equal(state().unsavedExitTarget, 'home');
+  editor.confirmLeaveWithoutSaving();
+  editor.setStage('history');
+  editor.openProjectInStudio({ scenes: [scene('stored')], activeSceneId: 'stored' }, { history: { id: 'entry', picture: null, exporting: true } });
+  assert.deepEqual([state().stage, state().exportOpen, state().projectId], ['history', true, 'entry'], 'exporting stays on the list');
+  editor.setStage('home');
+  assert.equal(state().exportOpen, false);
+
+  const { describeProject, groupHistory, uniqueName } = await vite.ssrLoadModule('/src/engine/history.ts');
+  const entry = (id, createdAt) => ({ id, createdAt });
+  const groups = groupHistory([
+    entry('year', '2026-02-01T12:00:00Z'), entry('old', '2024-06-01T12:00:00Z'), entry('today', '2026-12-30T12:00:00Z'),
+    entry('month', '2026-11-30T12:00:00Z'), entry('quarter', '2026-11-29T12:00:00Z'), entry('last', '2025-12-01T12:00:00Z'),
+  ], new Date('2026-12-30T12:00:00Z'));
+  assert.deepEqual(groups.map(g => [g.label, ...g.items.map(i => i.id)]), [
+    ['Last 30 days', 'today', 'month'], ['Last 3 months', 'quarter'], ['Earlier this year', 'year'], ['2025', 'last'], ['2024', 'old'],
+  ]);
+  assert.equal(uniqueName('Phone in hand', ['phone in hand', 'Phone in hand 2']), 'Phone in hand 3');
+  const project = { scenes: [{ ...scene('first'), createdAt: 'unknown' }, scene('second')], activeSceneId: 'second' };
+  const saved = describeProject('entry', project);
+  assert.equal(saved.name, 'second');
+  assert.ok(!Number.isNaN(Date.parse(saved.createdAt)));
+  const again = describeProject('entry', project, saved);
+  assert.equal(again.createdAt, saved.createdAt);
+  assert.notEqual(again.revision, saved.revision);
+  const { mockupName } = await vite.ssrLoadModule('/src/engine/gemini/placementMasks.ts');
+  assert.equal(mockupName({ recommendedName: 'notebook-on-leather-chair' }), 'Notebook on leather chair');
+  assert.equal(mockupName({ recommendedName: 'studio-mockup', placements: [{ product: 'carton' }] }), 'Carton');
+  assert.equal(mockupName({}), 'Mockup');
+  console.log('History groups, names, revisions and automatic saving passed.');
+
   // Browser traversal is asynchronous, unlike the editor's undo stack.
   const { connectBrowserHistory } = await vite.ssrLoadModule('/src/store/browserHistory.ts');
   const entries = [];

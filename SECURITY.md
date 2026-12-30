@@ -8,6 +8,6 @@ Never attach a live key, a personal project, a browser storage dump, a network t
 
 ## Scope
 
-Reports for the current release and `main` are welcome. Areas of interest include project import and export, local recovery, consent, Google requests and unintended files in the source or web downloads.
+Reports for the current release and `main` are welcome. Areas of interest include project import and export, local history, consent, Google requests and unintended files in the source or web downloads.
 
-The editor runs on a dedicated origin. The browser stores the key in localStorage and recovery data in IndexedDB. Only use an instance and browser profile you trust. See [Privacy and terms](public/privacy.html) for storage, removal and sharing details.
+The editor runs on a dedicated origin. The browser stores the key in localStorage and the mockup history in IndexedDB. Only use an instance and browser profile you trust. See [Privacy and terms](public/privacy.html) for storage, removal and sharing details.

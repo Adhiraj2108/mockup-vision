@@ -3,7 +3,7 @@ import { AnimatePresence } from 'motion/react';
 import { useNotificationStore } from '../store/useNotificationStore';
 import { useAppStore } from '../store/useAppStore';
 import { buildSceneMiniPalette } from '../engine/paletteUtils';
-import { SurfacePanel, IconButton } from './ui/Controls';
+import { SurfacePanel, IconButton, PillButton } from './ui/Controls';
 import { Icon } from './Icons';
 
 export function Notifications() {
@@ -27,6 +27,7 @@ export function Notifications() {
                 </details>
               )}
             </div>
+            {n.action && <PillButton size="compact" onClick={() => { n.action!.run(); dismiss(n.id); }}>{n.action.label}</PillButton>}
             <IconButton size="compact" onClick={() => dismiss(n.id)} aria-label="Dismiss notification" className="ui-dismiss">
               <Icon name="close" size="compact" />
             </IconButton>

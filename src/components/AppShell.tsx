@@ -24,14 +24,10 @@ import { LeftArtworkCanvas, preload3D } from './studio/LeftArtworkCanvas';
 import { deferredView, LoadingView } from './ui/DeferredView';
 import { CanvasInfoModal } from './studio/CanvasInfoModal';
 import { API_SHEET_HEIGHT, ApiKeySheet } from './modals/ApiKeySheet';
-import {
-  getLastCachedSessionKind,
-  loadCachedProject,
-  loadCachedSelectionSession,
-  type CachedSessionKind,
-} from '../engine/storage';
-import { releaseSceneUrls, restoreProjectUrls } from '../engine/project';
-import { importMockupProject, isMockupArchiveFile } from '../engine/mockupArchive';
+import { loadCachedSelectionSession } from '../engine/storage';
+import { isMockupArchiveFile } from '../engine/mockupArchive';
+import { HistoryList, HistoryPreview } from './views/HistoryView';
+import { refreshHistory, useHistory } from '../store/useHistory';
 import { buildSceneMiniPalette } from '../engine/paletteUtils';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { useLoadFiles } from '../hooks/useLoadFiles';
@@ -88,67 +84,43 @@ export const AppShell: React.FC = () => {
   const hasUnsavedChanges = useAppStore((s) => s.hasUnsavedChanges);
   const variationsCount = useAppStore((s) => s.variations.length);
   const addCanvasElement = useAppStore((s) => s.addCanvasElement);
-  const openProjectInStudio = useAppStore((s) => s.openProjectInStudio);
   const restoreSelectionSession = useAppStore((s) => s.restoreSelectionSession);
   const hasScene = sceneId !== null;
   const showingProgress = stage === 'generating_previews' || stage === 'processing_final';
   const projectKey = useAppStore((s) => s.projectRevision);
   const pending3D = useAppStore(s => s.pendingLoad?.geometryMode === 'multi_face_3d');
   const studioPalette = scenePalette ? buildSceneMiniPalette(scenePalette) : null;
+  const historyPalette = useHistory(s => s.items?.find(item => item.id === s.selectedId)?.palette);
 
   useEffect(() => {
-    if (fileLoader.reading || fileLoader.openingExample || stage === 'load' || stage === 'processing_final') void StudioBoard.preload();
+    if (fileLoader.reading || fileLoader.openingExample || stage === 'load' || stage === 'history' || stage === 'processing_final') void StudioBoard.preload();
     if (stage === 'generating_previews') void SelectVariationView.preload();
     if (stage === 'load' && pending3D) void preload3D();
   }, [stage, pending3D, fileLoader.reading, fileLoader.openingExample]);
 
-  const [cachedSessionKind, setCachedSessionKind] = useState<CachedSessionKind | null>(null);
-  const hasCachedSession = cachedSessionKind !== null;
-  const [restoringSession, setRestoringSession] = useState(false);
   const [mobileTrayExpanded, setMobileTrayExpanded] = useState(false);
 
   useEffect(() => {
     if (stage !== 'home' && !useAppStore.getState().stagePath.includes('create')) createDraft.current = '';
     if (stage !== 'studio') setMobileTrayExpanded(false);
     if (stage !== 'home') return;
-    let active = true;
-    void getLastCachedSessionKind().then(kind => {
-      if (active) setCachedSessionKind(kind);
-    });
-    return () => { active = false; };
+    // Every visit starts at the top with the newest mockup.
+    useHistory.setState({ scrollTop: 0, selectedId: null });
   }, [stage]);
 
-  const handleRestoreSession = useCallback(async () => {
-    if (restoringSession) return;
+  useEffect(() => {
+    // Read ahead on Home so the list is ready before it opens.
+    if (stage === 'home' || stage === 'history') void refreshHistory();
+  }, [stage]);
+
+  const resumeSelection = useCallback(async () => {
     const current = beginLoad();
-    setRestoringSession(true);
-    try {
-      const kind = cachedSessionKind ?? (await getLastCachedSessionKind());
-      if (kind === 'select_variation') {
-        void SelectVariationView.preload();
-        const sel = await loadCachedSelectionSession();
-        if (!current()) return;
-        if (sel && sel.tiles.length > 0) {
-          restoreSelectionSession(sel);
-          return;
-        }
-      }
-      void StudioBoard.preload();
-      const cached = await loadCachedProject();
-      if (!current()) return;
-      if (!cached) throw new Error('Saved session unavailable.');
-      const project = cached instanceof Blob ? await importMockupProject(cached) : restoreProjectUrls(cached);
-      if (!current()) {
-        for (const scene of project.scenes) releaseSceneUrls(scene, []);
-        return;
-      }
-      openProjectInStudio(project);
-    } catch (error) {
-      if (current()) useAppStore.getState().setErrorMessage(error instanceof Error ? error.message : 'Could not restore session.');
-    } finally {
-      setRestoringSession(false);
-    }
-  }, [restoringSession, cachedSessionKind, openProjectInStudio, restoreSelectionSession]);
+    void SelectVariationView.preload();
+    const selection = await loadCachedSelectionSession();
+    if (!current()) return;
+    if (selection?.tiles.length) restoreSelectionSession(selection);
+    else useAppStore.getState().setErrorMessage('These previews are no longer available.');
+  }, [restoreSelectionSession]);
 
   // Shared GPU media registry keyed by CanvasElement ID
   const mediaByElementIdRef = useRef<Map<string, TexImageSource>>(new Map());
@@ -524,6 +496,7 @@ export const AppShell: React.FC = () => {
       case 'initial_load':
         return '100%';
       case 'home':
+      case 'history':
         return '56.5%';
       case 'create':
       case 'load':
@@ -549,6 +522,8 @@ export const AppShell: React.FC = () => {
         return '100%';
       case 'home':
         return '36%';
+      case 'history':
+        return '58%';
       case 'studio':
         return mobileTrayExpanded ? '58%' : '37%';
       default:
@@ -559,12 +534,13 @@ export const AppShell: React.FC = () => {
   const leftBgColor = stage === 'studio' && studioPalette ? studioPalette.leftBg : '#232222';
   const rightBgColor = stage === 'studio' && studioPalette
     ? studioPalette.rightBg
+    : stage === 'history' ? (historyPalette ? buildSceneMiniPalette(historyPalette).rightBg : designTokens.color.track)
     : stage === 'select_variation' ? designTokens.color.accent : designTokens.color.paper;
 
   // Sync iOS/Android browser chrome status bar color dynamically with the top panel's color!
   useEffect(() => {
     const topColor =
-      isMobile && stage === 'studio' && studioPalette ? studioPalette.rightBg : leftBgColor;
+      isMobile && (stage === 'history' || (stage === 'studio' && studioPalette)) ? rightBgColor : leftBgColor;
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement('meta');
@@ -572,7 +548,7 @@ export const AppShell: React.FC = () => {
       document.head.appendChild(meta);
     }
     meta.content = topColor;
-  }, [isMobile, stage, leftBgColor, studioPalette]);
+  }, [isMobile, stage, leftBgColor, rightBgColor, studioPalette]);
 
   const wordmarkColor =
     stage === 'initial_load' || stage === 'home'
@@ -598,6 +574,7 @@ export const AppShell: React.FC = () => {
     : isMobile ? railTitle?.replace(/\s+/g, ' ') : railTitle?.replaceAll(' ', '\n');
 
   const isMobileStudio = isMobile && stage === 'studio' && hasScene;
+  const isMobileHistory = isMobile && stage === 'history';
   const studioWidth = isMobile ? undefined : `calc(100vw - ${STUDIO_RAIL}vw)`;
   const controlsY = apiModalOpen && !isMobile ? `calc(-1 * ${API_SHEET_HEIGHT})` : '0px';
   // Finish widening the workspace at the Home cut so the prompt keeps its line breaks.
@@ -608,7 +585,8 @@ export const AppShell: React.FC = () => {
     <MotionConfig reducedMotion="user">
       <div
         data-mobile-studio={isMobileStudio ? (mobileTrayExpanded ? 'expanded' : 'compact') : undefined}
-        style={{ backgroundColor: isMobileStudio ? rightBgColor : '#232222' }}
+        data-mobile-history={isMobileHistory || undefined}
+        style={{ backgroundColor: isMobileStudio || isMobileHistory ? rightBgColor : '#232222' }}
         className={`relative w-full h-[100dvh] overflow-hidden flex ${
           isMobile ? 'flex-col' : 'flex-row'
         }`}
@@ -641,7 +619,7 @@ export const AppShell: React.FC = () => {
             if (stage === 'initial_load') setStage('home');
           }}
           className={`relative shrink-0 overflow-hidden z-20 ${stage === 'home' ? 'home-rail' : ''} ${
-            isMobileStudio ? 'studio-tray order-2 rounded-t-[24px] shadow-[0_-10px_36px_rgba(0,0,0,0.28)]' : 'order-1'
+            isMobileStudio || isMobileHistory ? `${isMobileStudio ? 'studio-tray' : 'history-tray'} order-2 rounded-t-[24px] shadow-[0_-10px_36px_rgba(0,0,0,0.28)]` : 'order-1'
           }`}
         >
           {/* DESKTOP PERSISTENT WORDMARK — starts 100% still on splash, then morphs smoothly into Home / Studio */}
@@ -679,7 +657,7 @@ export const AppShell: React.FC = () => {
           )}
 
           {/* MOBILE HEADER / SPLASH WORDMARK — starts 100% still on splash, then scales smoothly into Home header */}
-          {isMobile && !isMobileStudio && (
+          {isMobile && !isMobileStudio && !isMobileHistory && (
             <>
               {stage === 'initial_load' || stage === 'home' ? (
                 <div className="mobile-brand px-[var(--ui-layout-mobile-gutter)] select-none">
@@ -765,6 +743,8 @@ export const AppShell: React.FC = () => {
             </motion.div>
           )}
 
+          {stage === 'history' && <HistoryList onResumeSelection={() => void resumeSelection()} />}
+
           {/* Studio Artwork Canvas — Desktop Left Panel OR Mobile Bottom Tray */}
           {stage === 'studio' && hasScene && (
             <motion.div
@@ -812,24 +792,19 @@ export const AppShell: React.FC = () => {
                     />
                   </motion.button>
 
-                  {hasCachedSession && (
-                    <motion.button
-                      initial={{ scale: 0.92 }}
-                      animate={{ scale: 1, transition: MATCH_CUT_IN }}
-                      disabled={restoringSession || !!fileLoader.openingExample}
-                      onClick={() => void handleRestoreSession()}
-                      title={
-                        cachedSessionKind === 'select_variation'
-                          ? 'Restore last selection'
-                          : 'Restore last Studio session'
-                      }
-                      className="btn-tactile home-tool"
-                    >
-                      {restoringSession ? <LoadingView label="Restoring session"><Icon name="history" size={isMobile ? 'regular' : 'trigger'} /></LoadingView> : <Icon name="history" size={isMobile ? 'regular' : 'trigger'} />}
-                    </motion.button>
-                  )}
+                  <motion.button
+                    initial={{ scale: 0.92 }}
+                    animate={{ scale: 1, transition: MATCH_CUT_IN }}
+                    disabled={!!fileLoader.openingExample}
+                    onClick={() => setStage('history')}
+                    aria-label="History"
+                    title="History"
+                    className="btn-tactile home-tool"
+                  >
+                    <Icon name="history" size={isMobile ? 'regular' : 'trigger'} />
+                  </motion.button>
                   <ExampleStack
-                    disabled={fileLoader.reading || restoringSession || apiModalOpen}
+                    disabled={fileLoader.reading || apiModalOpen}
                     opening={fileLoader.openingExample}
                     onOpen={fileLoader.openExample}
                   />
@@ -846,7 +821,8 @@ export const AppShell: React.FC = () => {
                       backgroundColor:
                         stage === 'studio' && studioPalette
                           ? studioPalette.surfaceMid
-                          : 'rgba(255,255,255,0.10)',
+                          // The list scrolls underneath in History.
+                          : stage === 'history' ? '#393838' : 'rgba(255,255,255,0.10)',
                       color: stage === 'studio' && studioPalette ? studioPalette.accent : '#ffffff',
                     }}
                     className={stage === 'studio' ? 'btn-tactile ui-tool' : 'btn-tactile w-[var(--ui-control-trigger)] h-[var(--ui-control-trigger)] rounded-full flex items-center justify-center cursor-pointer'}
@@ -889,13 +865,18 @@ export const AppShell: React.FC = () => {
         {/* PERSISTENT MORPHING MAIN VIEWPORT (Desktop: Right Panel | Mobile: Main Panel below header, or TOP live Mockup Viewport in Studio!) */}
         <main
           className={`relative flex-1 min-w-0 min-h-0 ${stage === 'generating_previews' ? 'overflow-visible' : 'overflow-hidden'} ${
-            isMobileStudio ? 'order-1' : 'order-2'
+            isMobileStudio || isMobileHistory ? 'order-1' : 'order-2'
           }`}
           style={{ backgroundColor: stage === 'initial_load' ? '#232222' : rightBgColor }}
         >
           {showingProgress && <ProgressView key={stage} paused={batchPaused} />}
           <AnimatePresence mode="wait" initial={false}>
             {stage === 'home' && <HomeView key="home" {...fileLoader} />}
+            {stage === 'history' && (
+              <HistoryPreview key="history" mediaReady={mediaReady}
+                mediaByElementId={mediaByElementIdRef.current}
+                staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
+            )}
             {stage === 'create' && <CreateView key="create" draftRef={createDraft} />}
             {stage === 'load' && <LoadView key="load" {...fileLoader} />}
             {stage === 'select_variation' && (
