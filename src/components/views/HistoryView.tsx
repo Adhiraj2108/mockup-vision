@@ -51,7 +51,9 @@ const AFTER_TITLE = { ...MATCH_CUT_IN, delay: .12, opacity: { delay: .12, durati
 
 export function HistoryList({ onResumeSelection }: { onResumeSelection: () => void }) {
   const fromHome = useAppStore(s => s.previousStage === 'home');
-  const wait = !useIsMobile() && !useReducedMotion() && fromHome;
+  const isMobile = useIsMobile();
+  const reduced = useReducedMotion();
+  const wait = fromHome && !isMobile && !reduced;
   const { items, selectedId, view, pendingSelection } = useHistory();
   const groups = useMemo(() => groupHistory(items ?? []), [items]);
   const scroller = useRef<HTMLDivElement>(null);
