@@ -13,7 +13,7 @@ import { TextField, SegmentedControl, Toggle } from '../ui/Controls';
 import { ExportButton, useExportProgress } from '../ui/ExportButton';
 import { Icon } from '../Icons';
 
-interface Props { ready: boolean; mediaByElementId: Map<string, TexImageSource>; staticBitmapsByElementId: Map<string, ImageBitmap> }
+interface Props { ready: boolean; loading?: boolean; className?: string; mediaByElementId: Map<string, TexImageSource>; staticBitmapsByElementId: Map<string, ImageBitmap> }
 
 const formats = [
   { value: 'image', label: 'image' },
@@ -58,7 +58,7 @@ function ImageDetails({ sizes, original, transparent }: {
   </>;
 }
 
-export function ExportPopover({ ready, mediaByElementId, staticBitmapsByElementId }: Props) {
+export function ExportPopover({ ready, loading = false, className = 'right-[var(--ui-layout-controls-popover)]', mediaByElementId, staticBitmapsByElementId }: Props) {
   const { scene, scenes, exportOpen, setExportOpen, exportTab, setExportTab, setSceneName, markSceneSaved, unsavedExitTarget } = useAppStore();
   const [includeArtwork, setIncludeArtwork] = useState(true);
   const [includeProcessedMaps, setIncludeProcessedMaps] = useState(false);
@@ -94,7 +94,7 @@ export function ExportPopover({ ready, mediaByElementId, staticBitmapsByElementI
   const sizes = selected.map(image => imageExportSize(image, limit));
   const videoPlan = plans?.find(plan => longestSide(plan) === limit);
   const projectHasVideo = tab === 'mockup' && scenes.some(hasVideo);
-  const blocked = busy || (tab === 'video' && !videoPlan);
+  const blocked = busy || loading || (tab === 'video' && !videoPlan);
   const save = async () => {
     if (blocked) return;
     dismissed.current = false;
@@ -147,7 +147,7 @@ export function ExportPopover({ ready, mediaByElementId, staticBitmapsByElementI
       desktop={{
         portal: true,
         backdrop: 'fixed inset-0 z-[78]',
-        className: 'studio-export fixed top-[var(--ui-layout-controls-inset)] right-[var(--ui-layout-controls-popover)] z-[80] w-[min(var(--ui-panel-wide-width),calc(100vw-104px))] max-h-[calc(100dvh-2*var(--ui-layout-controls-inset))] overflow-y-auto font-ui',
+        className: className + ' studio-export fixed top-[var(--ui-layout-controls-inset)] z-[80] w-[min(var(--ui-panel-wide-width),calc(100vw-104px))] max-h-[calc(100dvh-2*var(--ui-layout-controls-inset))] overflow-y-auto font-ui',
       }}>
       <div className="flex flex-col gap-[var(--ui-panel-gap)]">
         <SegmentedControl label="Export format" options={videoAvailable ? formats : stillFormats} value={tab} onChange={setExportTab} disabled={busy} />

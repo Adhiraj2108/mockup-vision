@@ -21,6 +21,13 @@ export const glyphs = {
     <path d="M3 4v5h5M3.6 8.5A9 9 0 1 1 3.25 14" />
     <path d="M12 7.5V12l3.5 2.25" />
   </>,
+  grid: <>
+    <rect x="3" y="3" width="7.5" height="7.5" rx="2" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" />
+  </>,
+  list: <path d="M3 5.5h18M3 12h18M3 18.5h18" />,
   back: <g transform="translate(24 0) scale(-1 1)">{forward}</g>,
   forward,
   previous: <g transform="translate(24 0) scale(-1 1)">{next}</g>,

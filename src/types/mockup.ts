@@ -1,6 +1,7 @@
 export type AppStage =
   | 'initial_load'
   | 'home'
+  | 'history'
   | 'create'
   | 'load'
   | 'generating_previews'

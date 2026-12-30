@@ -161,7 +161,7 @@ Return ONLY valid JSON (no markdown fences) with this exact schema:
   "objectDescription": "concise description of the ENTIRE hero mockup product object itself (including body, chassis, bezel, keyboard, lid, cap, or box), excluding tables, chairs, walls, unrelated background props, and floor shadows — e.g. 'the entire laptop computer', 'the entire smartphone device', or 'the entire paper gift box'",
   "hasSpecularGlare": true | false (true for screens, glass, acrylic, glazed ceramic, glossy/laminated/coated paper or packaging, polished/brushed metal, plastic bottles/pouches; false for uncoated matte cotton paper, raw kraft cardboard, raw matte cotton fabric),
   "occluders": "any foreground elements overlapping the editable surface, e.g. 'Dynamic Island pill cutout at top of phone screen' or 'none'",
-  "recommendedName": "short-kebab-case-name-for-this-mockup"
+  "recommendedName": "3 to 6 plain English words in sentence case naming the object and its setting, e.g. 'Notebook on leather chair' or 'Billboard on brick building'. Never mention brands, people or printed content"
 }
 
 CRITICAL ALL-FACES ENUMERATION RULES:

@@ -12,7 +12,7 @@ A browser-based mockup editor built with React, TypeScript, Rust, WebAssembly an
 
 The original source is available under the [Mozilla Public License 2.0](LICENSE). See [NOTICE](NOTICE) for the example permissions and [third-party notices](public/THIRD-PARTY-NOTICES.txt) for libraries. The font is hosted locally under the [SIL Open Font License](public/fonts/OFL.txt).
 
-Open the key panel and choose **?** for privacy, licenses and the source download. **Get** opens Google AI Studio. Before checking a key or using AI for the first time, review and accept the terms. Removing the key also clears this choice. See the [privacy and service information](public/privacy.html). Google receives your description and references when you generate previews. Processing a photo can make several paid requests. The editor discards the description after submission and omits it from local recovery, project files, and later refinement. Your key stays in localStorage until removed and is sent to Google in request headers. Session recovery uses IndexedDB.
+Open the key panel and choose **?** for privacy, licenses and the source download. **Get** opens Google AI Studio. Before checking a key or using AI for the first time, review and accept the terms. Removing the key also clears this choice. See the [privacy and service information](public/privacy.html). Google receives your description and references when you generate previews. Processing a photo can make several paid requests. The editor discards the description after submission and omits it from History, project files, and later refinement. Your key stays in localStorage until removed and is sent to Google in request headers. History uses IndexedDB.
 
 **Before sharing**, review the visible content and the project name. Editable files include uncropped photographs. With artwork enabled, video files may include metadata or audio. Use a flattened export for sharing only the final view. Previously downloaded files are not updated automatically.
 
@@ -32,11 +32,19 @@ Open the key panel and choose **?** for privacy, licenses and the source downloa
 
 ## Try the editor
 
-Choose **Load mockup** or drop a `.mckp` file anywhere in the app to open it directly in Studio. If the current project has unsaved edits, you can save, discard or cancel the switch.
+Choose **Load mockup** or drop a `.mckp` file anywhere in the app to open it directly in Studio. If the current project could not be saved to History, you can save, discard or cancel the switch.
 
-Click or tap the stack of photos beside the key icon on Home, then choose one of the seven examples. Press Escape or click outside to fold the stack. Only the selected project downloads. The examples need no API key. Your previous local session is preserved until you edit an example. Clear the sample artwork, then tap or click the empty canvas to add your design.
+Click or tap the stack of photos beside the key icon on Home, then choose one of the seven examples. Press Escape or click outside to fold the stack. Only the selected project downloads. The examples need no API key. An example joins History when you first edit it. Clear the sample artwork, then tap or click the empty canvas to add your design.
 
-Use Cmd/Ctrl+Z to undo and Cmd/Ctrl+Shift+Z or Ctrl+Y to redo. A crop, corner adjustment or drag counts as one gesture. History follows edits across photos. Cmd/Ctrl+S opens the editable project format. If you undo a saved edit, the editor warns you before leaving until you return to the saved revision or save again.
+Use Cmd/Ctrl+Z to undo and Cmd/Ctrl+Shift+Z or Ctrl+Y to redo. A crop, corner adjustment or drag counts as one gesture. History follows edits across photos. Cmd/Ctrl+S opens the editable project format. Edits save to History automatically. The editor warns you before leaving only if that save fails.
+
+## History
+
+Click the clock on Home to see every mockup you have created or loaded, with its last settings. Switch between cards and a list at the top. Mockups are grouped by the date they were created.
+
+Point at a mockup to preview it, then click its photo or name to edit it. On a touch screen, tap once to preview and again to open. The save button opens the same export menu as Studio, where you can also rename the mockup. You have a few seconds to undo a deletion.
+
+New mockups are named after the object and its setting. History stays in this browser profile. Clearing site data removes it, so download a `.mckp` file of anything you need to keep. If storage runs out, the editor tells you and asks before you leave unsaved work.
 
 ## Batches and exports
 

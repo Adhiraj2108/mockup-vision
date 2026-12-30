@@ -31,6 +31,8 @@ export function useLoadFiles() {
         for (const scene of project.scenes) releaseSceneUrls(scene, []);
         return;
       }
+      // An edited example is a new mockup, made today.
+      for (const scene of project.scenes) scene.createdAt = new Date().toISOString();
       useAppStore.getState().openProjectInStudio(project, { previewOnly: true });
     } catch {
       if (current()) useAppStore.getState().setErrorMessage('Could not open this example. Try again or choose another one.');
@@ -58,7 +60,7 @@ export function useLoadFiles() {
             return;
           }
           useAiConsent.getState().decide?.(false);
-          if (partIndex === undefined) state.requestOpenProject(project);
+          if (partIndex === undefined) await state.requestOpenProject(project);
           else state.openProjectInStudio(project, { markUnsaved: true });
           return;
         } catch (error) {

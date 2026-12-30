@@ -252,3 +252,22 @@ body:has(.tray-root .studio-layers) .studio-tray::after {
 }
 .variation-control { display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: var(--ui-space-3); }
 .variation-control input { grid-column: 1 / -1; width: 100%; height: var(--ui-control-icon); accent-color: var(--ui-ink); }
+
+/* The picture stays on top while the list scrolls in the tray below. */
+@media (width < 768px) {
+  .history-switch { top: var(--ui-space-4); right: calc(var(--ui-layout-mobile-gutter) - 6px); }
+  .history-scroll {
+    inset: 0;
+    padding: 28px var(--ui-layout-mobile-gutter) calc(var(--ui-space-10) + env(safe-area-inset-bottom, 0px));
+    mask-image: none;
+  }
+  .history-title { margin-bottom: 28px; font-size: var(--ui-type-choice-size); line-height: 1; }
+  .history-frame {
+    top: calc(50% + env(safe-area-inset-top, 0px) / 2 + var(--ui-space-8));
+    width: min(100cqw - 64px, (100cqh - 92px - env(safe-area-inset-top, 0px)) * var(--ratio));
+  }
+}
+@media (540px <= width < 768px) and (height < 500px) {
+  [data-mobile-history] { flex-direction: row; }
+  .history-tray { flex-basis: 56%; min-height: 100%; border-radius: var(--ui-radius-notice) 0 0 var(--ui-radius-notice); }
+}

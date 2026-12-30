@@ -7,6 +7,8 @@ import { checkProjectSize } from '../../engine/projectLimits';
 import { subjectFromText } from '../../engine/progressSubject';
 import { ensureGeminiAccess, GeminiAccessError } from '../../engine/gemini/client';
 import { releaseSceneUrls } from '../../engine/project';
+import { uniqueName } from '../../engine/history';
+import { listHistory } from '../../engine/storage';
 import { preload3D } from '../studio/LeftArtworkCanvas';
 import { waitForSmoothProgress100 } from './ProgressView';
 import type { MockupScene, ProgressFrame, ProgressInfo } from '../../types/mockup';
@@ -92,6 +94,9 @@ export async function startImageProcessing(inputs: Blob[]) {
     if (!ready.length) { setStage(stage); return; }
     if (ready[0].geometryMode === 'multi_face_3d') void preload3D();
     const count = ready.length;
+    const taken = (await listHistory().catch(() => [])).map(item => item.name);
+    if (!current()) return;
+    for (const scene of ready) taken.push(scene.name = uniqueName(scene.name, taken));
     setProgress({ percent: 100, label: 'Opening\nthe studio', detail: `${count} of ${inputs.length} ready` });
     await waitForSmoothProgress100(setProgress);
     if (!current()) return;

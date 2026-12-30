@@ -69,6 +69,7 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
     scene,
     scenes,
     projectRevision,
+    openingPicture,
     goBack,
     setStage,
     apiKey,
@@ -430,13 +431,19 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
           ? [0, 0, 1, 1]
           : getActiveSceneViewRect(curScene);
 
-      renderer.render(curScene, {
-        viewRect,
-        // Selected layer is rendered directly in the flat viewport.
-        debugView: debugRef.current,
-        supersample: false,
-        transparentBg: useCutout,
-      });
+      try {
+        renderer.render(curScene, {
+          viewRect,
+          // Selected layer is rendered directly in the flat viewport.
+          debugView: debugRef.current,
+          supersample: false,
+          transparentBg: useCutout,
+        });
+      } catch {
+        // The browser can drop the graphics context mid-draw. Keep the editor open on its still photo.
+        setReady({ id: curScene.id, master: curScene.layers.masterBlob, mask: curScene.layers.maskBlob, failed: true });
+        return;
+      }
       refreshLoupe.current?.();
 
       // Schedule ONE crisp mipmapped settle pass 160ms after interactive drag/resize stops!
@@ -1131,8 +1138,10 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
               }}
             />
 
-            <OpeningPasses key={projectRevision} scene={scene} ready={gpuReady}
-              interrupted={!!previewFailed || !!debugView || layersViewOpen || editPinsMode || zoomOn || scene.crop.active} />
+            {openingPicture
+              ? !gpuReady && !previewFailed && <img src={openingPicture} alt="" className="absolute inset-0 size-full object-cover" />
+              : <OpeningPasses key={projectRevision} scene={scene} ready={gpuReady}
+                  interrupted={!!previewFailed || !!debugView || layersViewOpen || editPinsMode || zoomOn || scene.crop.active} />}
             {(debugView>=7 || !available) &&
               <div className="pointer-events-none absolute inset-0 overflow-hidden grid place-items-center text-white ui-type-body"
                 style={{background:'repeating-conic-gradient(#252525 0 25%,#383838 0 50%) 0 / 24px 24px'}}>
