@@ -522,7 +522,7 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
       />
 
       {isMobile && (
-        <div className="absolute top-0 z-30 flex justify-between pointer-events-none"
+        <div className="studio-tray-tools absolute top-0 z-30 flex justify-between pointer-events-none"
           style={{ left: trayInset, right: trayInset }}>
           <div className="pointer-events-auto" onPointerDown={e => e.stopPropagation()}>
             {singleFlat && downloadTool}

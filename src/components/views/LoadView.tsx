@@ -40,7 +40,7 @@ export const LoadView: React.FC<FileLoader> = ({ handleFiles, reading: busy }) =
     onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
     className={`mobile-page absolute inset-0 flex flex-col md:p-[var(--ui-space-5)] select-none ${dragging ? 'bg-[var(--ui-color-neutral)]' : 'bg-white'}`}>
     <input ref={fileInputRef} type="file" disabled={busy} multiple accept={LOAD_FILE_ACCEPT} className="hidden" onChange={(e) => { void handleFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
-    <div className="flex justify-end font-ui ui-type-caption">
+    <div className="load-change flex justify-end font-ui ui-type-caption">
       <button disabled={busy} onClick={() => fileInputRef.current?.click()} className="btn-tactile h-11 px-[var(--ui-space-5)] rounded-full bg-[var(--ui-color-neutral)] text-[var(--ui-color-ink)] cursor-pointer">Change</button>
     </div>
     <motion.div animate={{ scale: dragging ? 0.96 : 1 }} className="relative flex-1 min-h-0 flex items-center justify-center overflow-auto py-[var(--ui-space-6)]">

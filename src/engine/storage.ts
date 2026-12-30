@@ -156,22 +156,95 @@ export function saveHistoryPicture(id: string, picture: HistoryPicture) {
 }
 
 export function setHistoryDeleted(id: string, deleted: boolean) {
-  return updateItem(id, item => ({ ...item, deletedAt: deleted ? Date.now() : undefined }));
+  return updateItem(id, item => item.erased ? undefined : { ...item, deletedAt: deleted ? Date.now() : undefined });
 }
 
-/** Erases mockups whose Undo has expired, including any left behind by a closed tab. */
-export function eraseDeleted(before: number) {
+/** Erases mockups whose Undo has expired, including any left behind by a closed tab.
+ * With `report`, a synced mockup leaves a record until the account has deleted it too. */
+export function eraseDeleted(before: number, report = false) {
   return transact([HISTORY, PROJECTS], 'readwrite', tx => {
     const history = tx.objectStore(HISTORY);
     const all = history.getAll();
     all.onsuccess = () => {
-      for (const { id, deletedAt } of all.result as HistoryItem[]) {
+      for (const item of all.result as HistoryItem[]) {
+        const { id, deletedAt, synced } = item;
         if (!deletedAt || deletedAt > before) continue;
-        history.delete(id);
+        if (report && synced) history.put({ ...item, picture: undefined, erased: true });
+        else history.delete(id);
         tx.objectStore(PROJECTS).delete(id);
       }
     };
   });
+}
+
+/** The entry exactly as saved, for the account. */
+export function readEntry(id: string) {
+  return transact<{ item: HistoryItem; project: MockupProject }>([HISTORY, PROJECTS], 'readonly', (tx, done) => {
+    const item = tx.objectStore(HISTORY).get(id);
+    const project = tx.objectStore(PROJECTS).get(id);
+    project.onsuccess = () => { if (item.result && project.result) done({ item: item.result, project: project.result }); };
+  });
+}
+
+/** Writes a version from the account unless this copy changed meanwhile. */
+export async function replaceEntry(item: HistoryItem, project: MockupProject, expected: string | undefined) {
+  return await transact<boolean>([HISTORY, PROJECTS], 'readwrite', (tx, done) => {
+    const history = tx.objectStore(HISTORY);
+    const current = history.get(item.id);
+    current.onsuccess = () => {
+      if (current.result?.revision !== expected) return done(false);
+      history.put(item);
+      tx.objectStore(PROJECTS).put(project, item.id);
+      done(true);
+    };
+  }) ?? false;
+}
+
+export async function removeEntry(id: string, revision: string) {
+  await transact([HISTORY, PROJECTS], 'readwrite', tx => {
+    const current = tx.objectStore(HISTORY).get(id);
+    current.onsuccess = () => {
+      if (current.result?.revision !== revision) return;
+      tx.objectStore(HISTORY).delete(id);
+      tx.objectStore(PROJECTS).delete(id);
+    };
+  });
+}
+
+export async function markSynced(id: string, synced: string) {
+  await updateItem(id, item => ({ ...item, synced }));
+}
+
+/** Another account knows nothing about these copies. */
+export async function forgetSynced() {
+  await transact([HISTORY], 'readwrite', tx => {
+    const history = tx.objectStore(HISTORY);
+    const all = history.getAll();
+    all.onsuccess = () => {
+      for (const { synced, ...item } of all.result as HistoryItem[]) {
+        if (item.erased) history.delete(item.id);
+        else if (synced) history.put(item);
+      }
+    };
+  });
+}
+
+/** Removes every mockup the account holds, and samples. Returns how many had to stay. */
+export async function removeSynced() {
+  return await transact<number>([HISTORY, PROJECTS], 'readwrite', (tx, done) => {
+    const history = tx.objectStore(HISTORY);
+    const all = history.getAll();
+    all.onsuccess = () => {
+      const items = all.result as HistoryItem[];
+      const safe = items.filter(item => (item.deletedAt ? !item.synced : item.synced === item.revision) || (item.id.startsWith('sample-') && !item.edited));
+      // All or nothing: a half-emptied History would look like lost work.
+      if (safe.length === items.length) for (const { id } of safe) {
+        history.delete(id);
+        tx.objectStore(PROJECTS).delete(id);
+      }
+      done(items.length - safe.length);
+    };
+  }) ?? 0;
 }
 
 export async function loadProject(id: string): Promise<MockupProject> {

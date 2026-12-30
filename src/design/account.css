@@ -1,0 +1,52 @@
+/* Without accounts there is no button, so nothing makes room for it. */
+:root { --account-shift: 0px; }
+:root[data-accounts] {
+--account-shift: calc(var(--ui-control-icon) + var(--ui-space-1));
+--account-top: var(--ui-layout-controls-inset);
+--account-right: var(--ui-layout-controls-inset);
+
+.account-button.ui-pill {
+  position: absolute; z-index: 46; top: var(--account-top); right: var(--account-right);
+  border-width: 0; overflow: hidden;
+}
+.account-button img, .account-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.account-photo:has(.account-letter) { border-radius: 50%; background: color-mix(in srgb, currentColor 12%, transparent); }
+.account-button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.account-panel { display: flex; flex-direction: column; gap: var(--ui-space-5); }
+.account-panel > div { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+.account-panel p { color: var(--ui-soft); text-wrap: pretty; }
+.account-panel .account-who { flex-direction: row; align-items: center; gap: var(--ui-space-3); }
+.account-who .account-photo { display: grid; place-items: center; width: var(--ui-control-icon); height: var(--ui-control-icon); flex: none; }
+.account-who > div { min-width: 0; }
+.account-who p, .account-who h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-panel .account-sync { flex-direction: row; align-items: center; gap: var(--ui-space-2); }
+.account-panel .ui-pill { width: 100%; }
+.account-google.ui-pill { background: #fff; color: #1f1f1f; gap: var(--ui-space-3); }
+.account-panel[data-tone="light"] .account-google { box-shadow: inset 0 0 0 1px #747775; }
+
+@media (width >= 768px) {
+  .studio-export-action { right: calc(var(--ui-layout-controls-inset) + var(--account-shift)) !important; }
+  .create-view textarea { padding-right: calc(var(--ui-control-icon) + var(--ui-space-4)); }
+  .load-change { margin: var(--ui-space-1) calc(var(--ui-control-icon) + var(--ui-space-4)) 0 0; }
+  .progress-stack { right: calc(var(--ui-layout-controls-inset) + var(--ui-control-icon) + var(--ui-space-4)); }
+}
+/* Photos scroll below the button, so their own icons never pass under it. */
+@media (width >= 768px) { .variation-wall { top: calc(var(--ui-layout-controls-inset) + var(--ui-control-icon) + var(--ui-space-4)); } }
+@media (width < 768px) {
+  .account-button[data-tone="light"]:not([data-active="true"]) { --ui-track: rgb(255 255 255 / 12%); --ui-ink: white; }
+  & { --account-top: var(--ui-layout-mobile-toolbar-top); --account-right: var(--ui-layout-mobile-gutter); }
+  .account-clear { padding-right: calc(var(--ui-layout-mobile-gutter) + var(--ui-control-icon) + var(--ui-space-3)); }
+  .studio-board .studio-export-action { right: calc(var(--header-inset) + var(--account-shift)); }
+  .mobile-notices { top: calc(var(--ui-layout-mobile-toolbar-top) + var(--ui-control-icon) + var(--ui-space-2)); }
+}
+@media (width < 360px) { [data-mobile-studio] { --account-right: var(--ui-space-3); } }
+/* The artwork tray is on the right here, so its own controls make room instead. */
+@media (540px <= width < 768px) and (height < 500px) {
+  [data-mobile-studio] { --account-top: var(--ui-space-3); --account-right: calc(var(--ui-space-3) + env(safe-area-inset-right, 0px)); }
+  .studio-board .studio-export-action { right: var(--header-inset); }
+  .studio-tray .studio-mode { right: calc(var(--ui-layout-mobile-gutter) + var(--account-shift)); }
+  .history-switch { right: calc(var(--ui-layout-mobile-gutter) + var(--account-shift)); }
+  .history-tray .history h3 { padding-right: calc(3 * var(--account-shift)); }
+  .studio-tray-tools { padding-right: var(--account-shift); }
+}
+}
