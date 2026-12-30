@@ -10,7 +10,7 @@ import { StudioGallery } from './StudioGallery';
 import { fitFrame, useStudioSize } from '../../hooks/useStudioSize';
 import { useFileDragState } from '../../hooks/useFileDragState';
 import { AnimatePresence, motion } from 'motion/react';
-import { useAppStore } from '../../store/useAppStore';
+import { stageSettled, useAppStore } from '../../store/useAppStore';
 import type { MockupGpuRenderer } from '../../engine/gpu/MockupRenderer';
 import { discardStudioRenderer, studioCanvas, studioRenderer } from '../../engine/gpu/studioRenderer';
 import { renderSurfaceElementsToCanvas } from '../../engine/gpu/SurfaceCompositor';
@@ -213,6 +213,9 @@ export const RightMockupViewport: React.FC<RightMockupViewportProps> = ({
     setReady(null);
     const photo = { id: scene.id, master: scene.layers.masterBlob, mask: scene.layers.maskBlob };
     const load = async () => {
+      // Loading a photo blocks the page. A still picture is showing, so let the panels arrive first.
+      await stageSettled();
+      if (disposed) return;
       const renderer = rendererRef.current ??= studioRenderer();
       await renderer.loadScene(scene, { maxMasterDim: 2560 });
       if (!disposed) setReady({ ...photo, objectMask: scene.layers.objectMaskBlob });
