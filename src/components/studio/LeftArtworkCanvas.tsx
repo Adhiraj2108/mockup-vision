@@ -780,6 +780,7 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
                   className="pointer-events-none absolute inset-y-0 w-[1.5px] z-20"
                   style={{
                     left: `${snapGuides.vEdge * 100}%`,
+                    transform: `translateX(${-snapGuides.vEdge * 100}%)`,
                     backgroundColor: selectorFill,
                     boxShadow: '0 0 0 0.5px rgba(0,0,0,0.28)',
                   }}
@@ -790,6 +791,7 @@ export const LeftArtworkCanvas: React.FC<LeftArtworkCanvasProps> = ({
                   className="pointer-events-none absolute inset-x-0 h-[1.5px] z-20"
                   style={{
                     top: `${snapGuides.hEdge * 100}%`,
+                    transform: `translateY(${-snapGuides.hEdge * 100}%)`,
                     backgroundColor: selectorFill,
                     boxShadow: '0 0 0 0.5px rgba(0,0,0,0.28)',
                   }}

@@ -376,6 +376,25 @@ try {
   });
   assert.equal(shared.surfaces[0].elements[0].id, 'art');
   assert.equal(shared.surfaces[0].placements, surface.placements);
+  // Resizing sticks to the frame, on every handle and in every quarter turn.
+  const { transformCanvasElement: resize } = await load('canvasInteraction');
+  const size = { x: 400, y: 600 }, from = { x: 0, y: 0 }, keys = { shiftKey: false, altKey: false };
+  const box = (width, height, rotation = 0) => ({ x: .5, y: .5, width: width / 400, height: height / 600, rotation });
+  const drag = (el, handle, x, y, held = {}) => resize(el, handle, size, from, { x, y }, { ...keys, ...held });
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  for (const [handle, x, y, guide, edge] of [['e', 46, 0, 'vEdge', 1], ['w', -46, 0, 'vEdge', 0], ['s', 0, 146, 'hEdge', 1], ['n', 0, -146, 'hEdge', 0]]) {
+    const { patch, guides } = drag(box(300, 300), handle, x, y);
+    assert.equal(guides[guide], edge);
+    near(guide === 'vEdge' ? patch.x + (edge - .5) * patch.width : patch.y + (edge - .5) * patch.height, edge);
+  }
+  assert.equal(drag(box(300, 300), 'e', 42, 0).guides.vEdge, undefined, 'eight pixels away is free');
+  const corner = drag(box(300, 300), 'se', 47, 47);
+  near(corner.patch.x + corner.patch.width / 2, 1);
+  near(corner.patch.width * 400, corner.patch.height * 600);
+  near(drag(box(300, 300), 'e', 47, 0, { altKey: true }).patch.width, 1);
+  const turned = drag(box(300, 300, 90), 'e', 0, 147).patch; // Its right side now faces down.
+  near(turned.y + turned.width * 400 / 600 / 2, 1);
+  assert.deepEqual(drag(box(300, 300, 20), 'e', 47, 0).guides, { vCenter: false, hCenter: false });
   console.log('Placement geometry, masking, projection and sharing passed.');
 } finally {
   await vite.close();
