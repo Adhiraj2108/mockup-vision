@@ -175,7 +175,7 @@ interface AppState {
   /** Opened unchanged from a file. Skip a second entry until the first edit. */
   openedFile: boolean;
   /** The finished picture stands in for the opening passes when a mockup comes from History. */
-  openingPicture: { full: string; thumb: string } | null;
+  openingPicture: { full: string; thumb: HTMLImageElement } | null;
 
   // Ephemeral identities stay out of the saved project and GPU lifecycle.
   editRevision: symbol;
@@ -212,7 +212,7 @@ interface AppState {
   openProjectInStudio: (project: MockupProject, opts?: {
     markUnsaved?: boolean; previewOnly?: boolean;
     /** From History. `exporting` loads the project behind the export menu without leaving the list. */
-    history?: { id: string; picture: { full: string; thumb: string } | null; exporting?: boolean };
+    history?: { id: string; picture: AppState['openingPicture']; exporting?: boolean };
   }) => void;
   selectScene: (id: string) => void;
   deleteScene: (id: string) => void;
@@ -927,7 +927,14 @@ function queueSave(state: AppState) {
   cacheTimer = window.setTimeout(flushHistory, 800);
 }
 
+let stageChangedAt = 0;
+/** Resolves once the screen has stayed the same for a moment, so heavy work never starts during a slide. */
+export async function stageSettled() {
+  for (let left; (left = stageChangedAt + 500 - performance.now()) > 0;) await new Promise(resolve => window.setTimeout(resolve, left));
+}
+
 useAppStore.subscribe((state, previous) => {
+  if (state.stage !== previous.stage) stageChangedAt = performance.now();
   // Never drop the last edits of a project that is being replaced or left.
   if ((queued && queued.id !== state.projectId) || (previous.stage === 'studio' && state.stage !== 'studio')) void flushHistory();
   // An example becomes a mockup with its first edit. Opening from History changes nothing.

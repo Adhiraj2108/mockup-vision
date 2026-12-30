@@ -7,7 +7,7 @@ import {
 import type { MockupProject } from '../types/mockup';
 import { requestSync, signedIn } from './useAccount';
 import { ACTION_NOTICE_MS, notify } from './useNotificationStore';
-import { beginLoad, flushHistory, useAppStore } from './useAppStore';
+import { beginLoad, flushHistory, stageSettled, useAppStore } from './useAppStore';
 
 export type HistoryView = 'grid' | 'list';
 const VIEW_KEY = 'mockup_vision_history_view';
@@ -44,14 +44,14 @@ export function selectHistoryItem(selectedId: string) {
 
 // Holding the image keeps it loaded, so the cards show at once when the list comes back.
 const images = new Map<Blob, HTMLImageElement>();
-export function pictureUrl(blob: Blob) {
+export function pictureImage(blob: Blob) {
   let image = images.get(blob);
   if (!image) {
     image = new Image();
     image.src = URL.createObjectURL(blob);
     images.set(blob, image);
   }
-  return image.src;
+  return image;
 }
 
 function show(found: HistoryItem[]) {
@@ -103,7 +103,7 @@ async function renderPictures() {
   rendering = true;
   let rendered = false;
   try {
-    while (idle()) {
+    while (await stageSettled(), idle()) {
       const { items, selectedId, failed } = useHistory.getState();
       const waiting = items?.filter(item => item.picture?.revision !== item.revision && !failed.includes(item.revision)) ?? [];
       const next = waiting.find(item => item.id === selectedId) ?? waiting[0];
@@ -142,7 +142,7 @@ export async function openHistoryItem(id: string, exporting = false) {
   const item = useHistory.getState().items?.find(item => item.id === id);
   // A trimmed cutout or an outdated picture would not line up with the first frame.
   const ready = item && !item.transparent && item.picture?.revision === item.revision;
-  const history = { id, exporting, picture: ready ? { full: pictureUrl(item.picture!.full), thumb: pictureUrl(item.picture!.thumb) } : null };
+  const history = { id, exporting, picture: ready ? { full: pictureImage(item.picture!.full).src, thumb: pictureImage(item.picture!.thumb) } : null };
   useHistory.setState({ selectedId: id });
   if (app.projectId === id && app.scene) {
     useAppStore.setState({ openingPicture: history.picture });

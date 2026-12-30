@@ -2052,6 +2052,8 @@ export class MockupGpuRenderer {
     return out;
   }
 
+  get lost() { return this.gl.isContextLost(); }
+
   dispose(): void {
     this.disposed = true;
     this.hitMask = this.offsetHitMask = undefined;

@@ -6,12 +6,13 @@ import { buildSceneMiniPalette } from '../../engine/paletteUtils';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useAppStore } from '../../store/useAppStore';
 import {
-  deleteHistoryItem, openHistoryItem, pictureUrl, selectHistoryItem, setHistoryView, useHistory,
+  deleteHistoryItem, openHistoryItem, pictureImage, selectHistoryItem, setHistoryView, useHistory,
 } from '../../store/useHistory';
 import { Icon } from '../Icons';
 import { MATCH_CUT_IN, useMatchCut } from '../motionConfig';
 import { ExportPopover } from '../studio/ExportPopover';
 import { accountsAvailable } from '../../store/useAccount';
+import { Backdrop } from '../ui/Backdrop';
 import { IconButton, PillButton } from '../ui/Controls';
 import { LoadingView } from '../ui/DeferredView';
 
@@ -33,7 +34,7 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
     onPointerEnter={e => { if (e.pointerType !== 'touch' && !useAppStore.getState().exportOpen) selectHistoryItem(item.id); }}
     onFocus={e => { if (e.target.matches(':focus-visible')) selectHistoryItem(item.id); }}>
     <div className="history-photo" data-transparent={item.transparent || undefined} onClick={open}>
-      {picture && <img src={pictureUrl(picture.thumb)} alt="" draggable={false} decoding="sync" />}
+      {picture && <img src={pictureImage(picture.thumb).src} alt="" draggable={false} decoding="sync" />}
     </div>
     <button type="button" className="history-name" title={name} aria-label={`Open ${name}`} onClick={open}>
       <span>{name}</span>
@@ -49,8 +50,8 @@ function Item({ item, selected }: { item: HistoryItem; selected: boolean }) {
 
 // The Home title shrinks into this page's heading. Show the list once it has cleared the space.
 const after = (delay: number) => ({ ...MATCH_CUT_IN, delay, opacity: { delay, duration: .01 } });
-const AFTER_TITLE = after(.12);
-const EMPTY_LINE = after(1.12);
+const AFTER_TITLE = after(.08);
+const EMPTY_LINE = after(1.08);
 
 export function HistoryList({ onResumeSelection }: { onResumeSelection: () => void }) {
   const fromHome = useAppStore(s => s.previousStage === 'home');
@@ -112,13 +113,13 @@ export function HistoryPreview({ mediaReady, mediaByElementId, staticBitmapsByEl
 
   return <div className="history-preview">
     {picture && <>
-      <img className="history-backdrop" src={pictureUrl(picture.thumb)} alt="" aria-hidden decoding="sync" />
+      <Backdrop picture={pictureImage(picture.thumb)} />
       {/* The card has already decoded the small picture, so it shows at once while the sharp one loads over it. */}
       <div className="history-frame" data-transparent={item.transparent || undefined}
         style={{ '--ratio': picture.width / picture.height } as React.CSSProperties}
         onClick={() => void openHistoryItem(item.id)}>
-        <img src={pictureUrl(picture.thumb)} alt="" draggable={false} decoding="sync" />
-        <img key={picture.revision} src={pictureUrl(picture.full)} alt={item.name} draggable={false} />
+        <img src={pictureImage(picture.thumb).src} alt="" draggable={false} decoding="sync" />
+        <img key={picture.revision} src={pictureImage(picture.full).src} alt={item.name} draggable={false} />
       </div>
     </>}
     {(opening || (item && !picture && !failed)) && <LoadingView key={opening ?? item!.id} label={opening ? 'Opening mockup' : 'Preparing preview'} />}

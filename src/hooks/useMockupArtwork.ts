@@ -167,7 +167,7 @@ export function useMockupArtwork(
     startHandle: (e: ReactPointerEvent, handle: ElementHandle) => start(e, handle, surface && element ? { surface, element, placement: placementIndex } : undefined),
     onClick: (e: PointEvent) => select(pickArtwork(e)),
     onPointerDown: (e: ReactPointerEvent) => start(e, 'move', pickArtwork(e)),
-    onPointerMove: (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
       if (!enabled || endDrag.current || e.pointerType === 'touch') return;
       e.currentTarget.style.cursor = pickArtwork(e) ? 'grab' : '';
     },

@@ -6,7 +6,7 @@ import { useFileDragState } from '../../hooks/useFileDragState';
 import type { FileLoader } from '../../hooks/useLoadFiles';
 import { LoadingView } from '../ui/DeferredView';
 import { useIsMobile } from '../../hooks/useIsMobile';
-import { MATCH_CUT_IN, MATCH_CUT_SPLIT, useMatchCut } from '../motionConfig';
+import { MATCH_CUT_IN, useMatchCut } from '../motionConfig';
 
 export const HomeView: React.FC<FileLoader> = ({ handleFiles, reading, openingExample }) => {
   const isMobile = useIsMobile();
@@ -36,8 +36,6 @@ export const HomeView: React.FC<FileLoader> = ({ handleFiles, reading, openingEx
     <motion.div
       initial={fromSplash && !cut.reduced ? (isMobile ? { y: 18 } : { x: 18 }) : cut.page.initial}
       animate={{ x: 0, y: 0, transition: MATCH_CUT_IN }}
-      // Carry Home with the widening panel until the prompt fits, then cut at the same offset.
-      exit={isMobile || cut.reduced ? undefined : { ...cut.page.initial, transition: MATCH_CUT_SPLIT }}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       style={{

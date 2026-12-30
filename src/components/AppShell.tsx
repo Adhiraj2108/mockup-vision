@@ -1,9 +1,9 @@
 import { Wordmark } from './Wordmark';
 import { designTokens } from '../design/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { MotionConfig, motion } from 'motion/react';
 import { connectBrowserHistory } from '../store/browserHistory';
-import { beginLoad, useAppStore } from '../store/useAppStore';
+import { beginLoad, stageSettled, useAppStore } from '../store/useAppStore';
 import { notify } from '../store/useNotificationStore';
 import {
   artworkFiles,
@@ -38,9 +38,7 @@ import { Icon } from './Icons';
 import {
   DRAWER_CURVE,
   MATCH_CUT_IN,
-  MATCH_CUT_SPLIT,
   SNAP_LAYOUT,
-  SNAP_WORDMARK,
   useMatchCut,
 } from './motionConfig';
 import type { ArtworkMedia, MockupScene } from '../types/mockup';
@@ -128,8 +126,11 @@ export const AppShell: React.FC = () => {
   }, [stage]);
 
   useEffect(() => {
+    if (stage !== 'home' && stage !== 'history') return;
     // Read ahead on Home so the list is ready before it opens.
-    if (stage === 'home' || stage === 'history') void refreshHistory();
+    void refreshHistory();
+    // Start Studio's renderer before it is needed. Studio itself reports a browser without WebGL.
+    void stageSettled().then(() => import('../engine/gpu/studioRenderer')).then(m => m.studioRenderer()).catch(() => {});
   }, [stage]);
 
   const resumeSelection = useCallback(async () => {
@@ -510,28 +511,27 @@ export const AppShell: React.FC = () => {
   }, [stage, hasScene, handleAddFile]);
 
   // Desktop split-pane width % (exact 1417px proportions)
-  const leftWidthPct = (() => {
+  const rail = (() => {
     switch (stage) {
       case 'initial_load':
-        return '100%';
+        return 100;
       case 'home':
-        return '56.5%';
+        return 56.5;
       case 'create':
       case 'load':
       case 'select_variation':
-        return '29%';
+        return 29;
       case 'generating_previews':
       case 'processing_final': {
         const p = Math.max(0, Math.min(100, progress.percent));
         // Leave the white workspace visible as the divider moves into its Studio position.
         const end = stage === 'processing_final' ? STUDIO_RAIL : 100;
-        const pct = 30 + (p / 100) * (end - 30);
-        return `${pct.toFixed(1)}%`;
+        return 30 + (p / 100) * (end - 30);
       }
       // Opening a mockup moves nothing: Studio's start blocks the page, so a sliding divider would freeze.
       case 'history':
       case 'studio':
-        return `${STUDIO_RAIL}%`;
+        return STUDIO_RAIL;
     }
   })();
 
@@ -601,13 +601,10 @@ export const AppShell: React.FC = () => {
   const isMobileStudio = isMobile && stage === 'studio' && hasScene;
   const isMobileHistory = isMobile && stage === 'history';
   // Each side is laid out at its final width, so nothing inside resizes while the divider moves.
-  const railWidth = isMobile ? undefined : `${STUDIO_RAIL}vw`;
-  const studioWidth = isMobile ? undefined : `calc(100vw - ${STUDIO_RAIL}vw)`;
+  const railWidth = isMobile ? undefined : `${rail}vw`;
+  const pageWidth = isMobile ? undefined : `${100 - rail}vw`;
   const compactBack = stage === 'studio' || stage === 'history';
   const controlsY = apiModalOpen && !isMobile ? `calc(-1 * ${API_SHEET_HEIGHT})` : '0px';
-  // Finish widening the workspace at the Home cut so the prompt keeps its line breaks.
-  const splitCut = !isMobile && (stage === 'create' || stage === 'load');
-  const panelTransition = cut.reduced ? { duration: 0 } : splitCut ? MATCH_CUT_SPLIT : SNAP_LAYOUT;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -637,12 +634,12 @@ export const AppShell: React.FC = () => {
                   backgroundColor: leftBgColor,
                 }
               : {
-                  width: leftWidthPct,
+                  width: `${rail}%`,
                   height: '100%',
                   backgroundColor: leftBgColor,
                 }
           }
-          transition={{ ...panelTransition, ...colorCut }}
+          transition={{ ...(cut.reduced ? { duration: 0 } : SNAP_LAYOUT), ...colorCut }}
           onClick={() => {
             if (stage === 'initial_load') setStage('home');
           }}
@@ -664,7 +661,7 @@ export const AppShell: React.FC = () => {
                 scale: wordmarkScale,
                 color: wordmarkColor,
               }}
-              transition={{ ...(apiModalOpen ? DRAWER_CURVE : splitCut ? panelTransition : SNAP_WORDMARK), ...colorCut }}
+              transition={{ ...(apiModalOpen ? DRAWER_CURVE : SNAP_LAYOUT), ...colorCut }}
               onUpdate={({ scale }) => {
                 if (stage === 'history' && !titleShrunk && Number(scale) <= HISTORY_TITLE_SWAP) setTitleShrunk(true);
               }}
@@ -702,7 +699,7 @@ export const AppShell: React.FC = () => {
                       scale: stage === 'initial_load' ? 1 : 0.62,
                       color: wordmarkColor,
                     }}
-                    transition={SNAP_WORDMARK}
+                    transition={SNAP_LAYOUT}
                     style={{ transformOrigin: 'top left' }}
                   >
                     <h1 aria-label="Mockups Ink" className="font-display font-normal ui-type-brand-mobile">
@@ -816,6 +813,7 @@ export const AppShell: React.FC = () => {
                   <motion.button
                     layoutId={isMobile ? undefined : "bottom-left-pill"}
                     layoutDependency={stage}
+                    transition={{ layout: SNAP_LAYOUT }}
                     onClick={() => setApiModalOpen(!apiModalOpen)}
                     aria-label="Google AI Studio API Key"
                     title={apiKey ? 'Manage saved API key' : 'Set up Google AI Studio key'}
@@ -853,7 +851,7 @@ export const AppShell: React.FC = () => {
                     layoutId="bottom-left-pill"
                     layoutDependency={stage}
                     // Shrinking into the compact size would run over the button beside it.
-                    transition={compactBack ? { layout: { duration: 0 } } : undefined}
+                    transition={{ layout: compactBack ? { duration: 0 } : SNAP_LAYOUT }}
                     onClick={goBack}
                     aria-label="Back"
                     title="Back"
@@ -910,22 +908,19 @@ export const AppShell: React.FC = () => {
           style={{ backgroundColor: stage === 'initial_load' ? '#232222' : rightBgColor }}
         >
           {showingProgress && <ProgressView key={stage} paused={batchPaused} />}
-          <AnimatePresence mode="wait" initial={false}>
-            {stage === 'home' && <HomeView key="home" {...fileLoader} />}
-            {stage === 'history' && (
-              <div key="history" className="absolute inset-y-0 right-0 w-full" style={{ width: studioWidth }}>
+          {/* Text rides the divider. In History and Studio the photo stays still. */}
+          {!showingProgress && (
+            <div className={`absolute inset-y-0 w-full ${compactBack ? 'right-0' : 'left-0'}`} style={{ width: pageWidth }}>
+              {stage === 'home' && <HomeView {...fileLoader} />}
+              {stage === 'history' && (
                 <HistoryPreview mediaReady={mediaReady}
                   mediaByElementId={mediaByElementIdRef.current}
                   staticBitmapsByElementId={staticBitmapsByElementIdRef.current} />
-              </div>
-            )}
-            {stage === 'create' && <CreateView key="create" draftRef={createDraft} />}
-            {stage === 'load' && <LoadView key="load" {...fileLoader} />}
-            {stage === 'select_variation' && (
-              <SelectVariationView key="select" />
-            )}
-            {stage === 'studio' && sceneId && (
-              <div key="studio" className="absolute inset-y-0 right-0 w-full" style={{ width: studioWidth }}>
+              )}
+              {stage === 'create' && <CreateView draftRef={createDraft} />}
+              {stage === 'load' && <LoadView {...fileLoader} />}
+              {stage === 'select_variation' && <SelectVariationView />}
+              {stage === 'studio' && sceneId && (
                 <StudioBoard
                   key={projectKey}
                   mediaReady={mediaReady}
@@ -934,9 +929,9 @@ export const AppShell: React.FC = () => {
                   mediaVersion={mediaVersion}
                   onAddFile={(id, f) => void handleAddFile(id, f)}
                 />
-              </div>
-            )}
-          </AnimatePresence>
+              )}
+            </div>
+          )}
         </main>
 
         {accountsAvailable && stage !== 'initial_load' && <AccountMenu stage={stage} palette={stage === 'studio' ? studioPalette : stage === 'history' && historyPalette ? buildSceneMiniPalette(historyPalette) : null} />}

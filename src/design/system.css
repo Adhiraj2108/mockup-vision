@@ -699,17 +699,15 @@
 }
 
 .history-preview { position: absolute; inset: 0; overflow: hidden; container-type: size; }
-.history-backdrop {
+.ui-backdrop {
   position: absolute;
-  /* Same as the Studio backdrop, which takes over this picture. */
   inset: -18%;
   width: 136%;
   max-width: none;
   height: 136%;
-  scale: 1.1;
   object-fit: cover;
-  filter: blur(var(--ui-space-12));
   opacity: .3;
+  pointer-events: none;
 }
 .history-frame {
   --top: 84px;

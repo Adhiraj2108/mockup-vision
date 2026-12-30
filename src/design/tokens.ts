@@ -59,9 +59,8 @@ export const designTokens = {
   motion: {
     easeOut: [0.23, 1, 0.32, 1], easeInOut: [0.77, 0, 0.175, 1], drawerEase: [0.32, 0.72, 0, 1],
     cutEase: [0.28, 0.08, 0.4, 0.9],
-    tap: .13, enter: .22, exit: .14, drawer: .32,
-    layout: { stiffness: 440, damping: 38, mass: .72 },
-    wordmark: { stiffness: 420, damping: 36, mass: .74 },
+    tap: .13, enter: .22, exit: .14, drawer: .28,
+    layout: { stiffness: 1040, damping: 55, mass: .72 },
     magnet: { stiffness: 480, damping: 35, mass: .68 },
     panel: { enterOffset: 8, exitOffset: 6, scale: .96 },
   },

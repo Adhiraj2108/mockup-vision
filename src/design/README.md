@@ -14,6 +14,8 @@ Use `ui-type-caption`, `ui-type-body`, `ui-type-choice`, `ui-type-title`, `ui-ty
 
 Use `useMatchCut()` for page changes and changing labels. Spread `cut.page` or `cut.label` on the incoming motion element. Keep the full text visible through the cut. Avoid animated masks, clipped slides and fades when swapping content.
 
+Keep page changes smooth. Use `SNAP_LAYOUT` for anything that slides, so everything lands together in about 300 ms, and show the new page at once instead of waiting for the old one to leave. Use [`Backdrop`](../components/ui/Backdrop.tsx) for a blurred picture, because a CSS blur is redrawn on every frame. Start heavy work after `stageSettled()`.
+
 Geometry inside the artwork canvas, perspective transforms and exported pixel dimensions are document data, rather than interface spacing tokens.
 
 ## Wordmark
