@@ -34,9 +34,8 @@ export async function loadRecentArtworks() {
   try { show(await listRecentArtworks()); } catch { /* Optional. Private mode has no storage. */ }
 }
 
-/** The same image always gets the same id. Reading a whole video for that would be slow. */
+/** The same file always gets the same id. The browser hashes it off the main thread. */
 async function identify(blob: Blob) {
-  if (blob.type.startsWith('video/')) return `video-${blob.size}`;
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -58,8 +57,9 @@ export async function rememberArtwork(media: ArtworkMedia, source: ImageBitmap |
     // Draw first, while the bitmap is certain to be open.
     const drawing = drawThumb(source);
     const [thumb, id] = await Promise.all([drawing, identify(media.blob)]);
+    const items = await saveRecentArtwork({ id, thumb }, media.blob);
     linkRecent(media, id);
-    show(await saveRecentArtwork({ id, thumb }, media.blob));
+    show(items);
   } catch {
     // Recent artworks are a convenience. The mockup itself is saved by History.
   }
