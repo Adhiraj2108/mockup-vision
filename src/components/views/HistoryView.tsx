@@ -79,7 +79,7 @@ export function HistoryList({ onResumeSelection }: { onResumeSelection: () => vo
         <ul>{group.items.map(item => <Item key={item.id} item={item} selected={item.id === selectedId} />)}</ul>
       </section>)}
       {items?.length === 0 && <div>
-        <h3 className="font-display ui-type-title">No mockups yet</h3>
+        <h3 className="history-empty font-display ui-type-title">No mockups yet</h3>
       </div>}
     </motion.div>
   </div>;
