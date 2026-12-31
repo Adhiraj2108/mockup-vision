@@ -722,7 +722,6 @@ export async function buildSceneLayers(
         design,
         surface: scene.surfaces[slot],
         placement: placements ? i - owners.indexOf(slot) : 0,
-        bare: encode ? undefined : bareSurface(basePhotoCanvas, smartObjectLayer, groupChildren.slice(1)),
       });
 
       const maskImageData = buildSurfaceMaskImageData(
@@ -814,6 +813,25 @@ export async function buildSceneLayers(
       ? await renderFrame({ ...previewScene, compositing: { ...compSettings, emissiveBoost: 0 } })
       : undefined;
 
+    // An unencoded stack is edited live, so its finish must fit any artwork, not only this one.
+    let live: LiveFrames | undefined;
+    if (!encode) {
+      const swatch = makeCanvas(8, 8), ctx = swatch.getContext('2d')!;
+      const renderWith = (color: string) => {
+        ctx.clearRect(0, 0, 8, 8);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 8, 8);
+        for (const slot of new Set(owners)) gpuRenderer.uploadSurfaceMedia(slot, swatch, false);
+        return renderFrame({ ...previewScene, compositing: { ...previewScene.compositing, emissiveBoost: 0 } });
+      };
+      live = {
+        black: await renderWith('black'),
+        white: await renderWith('white'),
+        bare: await renderWith('transparent'),
+        shades: [0, 255].map(shade => (shade - 127.5) * compSettings.artworkContrast + 127.5),
+      };
+    }
+
     onProgress?.(80);
 
     const references: Layer[] = [];
@@ -842,7 +860,7 @@ export async function buildSceneLayers(
       references.unshift(original);
     }
     onProgress?.(88);
-    const match = await matchCanvas(basePhotoCanvas, surfaceGroups, placed, compositeCanvas, isTransparent, withoutGlow, encode);
+    const match = await matchCanvas(basePhotoCanvas, surfaceGroups, placed, compositeCanvas, isTransparent, withoutGlow, live);
     onProgress?.(100);
     const editable: Layer[] = [
       { name: 'Base photo', canvas: basePhotoCanvas, blendMode: 'normal' },
@@ -1173,47 +1191,75 @@ async function processedMaps(
   return { name: 'Processed maps', hidden: true, opened: false, children: processed };
 }
 
+/** The scene rendered with black, white and empty designs, and the shades that the renderer makes of black and white. */
+type LiveFrames = { black: HTMLCanvasElement; white: HTMLCanvasElement; bare: HTMLCanvasElement; shades: number[] };
+
 /**
- * The bare surface before lighting. Under Multiply and Screen it gives back the photo,
- * so transparent parts of a design show the real material. Photoshop clips the lighting
- * to the design instead, but Affinity would distort clipped layers with the live warp.
+ * The bare surface before lighting. Under the lighting and finish layers it gives back the
+ * material, so transparent parts of a design show it. Photoshop clips the lighting to the
+ * design instead, but Affinity would distort clipped layers with the live warp.
+ *
+ * A few highlights are too bright or too dark to come back through those layers. Where the
+ * design is transparent, correct `density` and `light` for them.
  */
-function bareSurface(base: HTMLCanvasElement, art: Layer, effects: Layer[]) {
-  const { width, height } = art.canvas!;
-  const canvas = makeCanvas(width, height), ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(base, -art.left!, -art.top!);
+function bareSurface(target: HTMLCanvasElement, group: Layer, density: HTMLCanvasElement, light: HTMLCanvasElement) {
+  const [art, ...effects] = group.children!, coverage = group.mask!.imageData!.data;
+  const left = art.left!, top = art.top!, { width, height } = art.canvas!;
+  const canvas = makeCanvas(width, height), ctx = canvas.getContext('2d')!;
   for (let y = 0; y < height; y += 128) {
-    const rows = ctx.getImageData(0, y, width, Math.min(128, height - y)), { data } = rows;
-    // Undo the layers from the top down.
-    for (const layer of [...effects].reverse()) {
-      const effect = layer.canvas!.getContext('2d')!.getImageData(0, y, width, rows.height).data, opacity = layer.opacity ?? 1;
-      for (let k = 0; k < data.length; k++) {
-        if (k % 4 === 3) continue;
-        const amount = effect[k] / 255 * opacity;
-        data[k] = layer.blendMode === 'screen'
-          ? 255 * (data[k] - 255 * amount) / Math.max(1, 255 - 255 * amount)
-          : data[k] / Math.max(1 / 255, 1 - opacity + amount);
+    const lines = Math.min(128, height - y);
+    const read = (source: HTMLCanvasElement, x = 0, dy = 0) => source.getContext('2d')!.getImageData(x, y + dy, width, lines);
+    const bare = read(target, left, top), design = read(art.canvas!).data;
+    const multiply = read(density, left, top), screen = read(light, left, top);
+    const layers = effects.map(layer => ({ data: read(layer.canvas!).data, opacity: layer.opacity ?? 1, screen: layer.blendMode === 'screen' }));
+    for (let k = 0; k < bare.data.length; k++) {
+      if (k % 4 === 3) continue;
+      const wanted = bare.data[k] / 255, pixel = k - (k % 4);
+      const clear = group.hidden ? 0 : (1 - design[pixel + 3] / 255) * coverage[y * width * 4 + pixel] / 255;
+      const dim = multiply.data[k] / 255, added = screen.data[k] / 255;
+      // Undo the layers from the top down.
+      const lit = Math.min(1, Math.max(0, (wanted - added) / Math.max(1 / 255, 1 - added)) / Math.max(1 / 255, dim));
+      let value = lit;
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const amount = layers[i].data[k] / 255 * layers[i].opacity;
+        value = layers[i].screen
+          ? Math.max(0, value - amount) / Math.max(1 / 255, 1 - amount)
+          : Math.min(1, value / Math.max(1 / 255, 1 - layers[i].opacity + amount));
       }
+      bare.data[k] = value * 255;
+      if (!clear) continue;
+      for (const layer of layers) {
+        const amount = layer.data[k] / 255 * layer.opacity;
+        value = layer.screen ? value + (1 - value) * amount : value * (1 - layer.opacity + amount);
+      }
+      const result = value * dim + (1 - value * dim) * added;
+      if (wanted > result) screen.data[k] = 255 * (1 - (1 - added) * (1 - clear * (wanted - result) / Math.max(1 / 255, 1 - result)));
+      else if (value > lit) multiply.data[k] *= 1 - clear * (1 - lit / value);
     }
-    ctx.putImageData(rows, 0, y);
+    ctx.putImageData(bare, 0, y);
+    density.getContext('2d')!.putImageData(multiply, left, top + y);
+    light.getContext('2d')!.putImageData(screen, left, top + y);
   }
   return canvas;
 }
 
-/** Reproduce the editable PSD stack, then solve for residual optical effects.
- * Neutral blend layers leave the actual Smart Objects visible and editable.
- * The corrections describe this exposure and are intentionally switchable. */
-async function matchCanvas(
-  base: HTMLCanvasElement,
-  groups: Layer[],
-  placed: SceneDocument['placed'],
-  target: HTMLCanvasElement,
-  transparent: boolean,
-  withoutGlow?: HTMLCanvasElement,
-  encode = true
-) {
-  const { width: w, height: h } = base;
-  const stack = makeCanvas(w, h),
+/** Find the Multiply and Screen values that turn `low` into `black` and `high` into `white`. All are 0 to 255. */
+function fitFinish(low: number, high: number, black: number, white: number) {
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  let light = 0;
+  if (high - low >= 8) {
+    const slope = (white - black) / (high - low);
+    light = clamp((black - slope * low) / 255);
+    // Whites cannot gain more than Screen adds without fogging the blacks.
+    if (slope > 1 - light) light = clamp((black - low) / (255 - low));
+  } else if (white > high) light = clamp((white - high) / (255 - high));
+  const density = high ? clamp((white / 255 - light) / Math.max(1 / 255, 1 - light) / (high / 255)) : 1;
+  return [density * 255, light * 255];
+}
+
+/** Draw the photo and its lit designs, or one shade of gray in place of every design. */
+function drawStack(base: HTMLCanvasElement, groups: Layer[], shade?: number) {
+  const stack = makeCanvas(base.width, base.height),
     ctx = stack.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(base, 0, 0);
   for (const group of groups) {
@@ -1224,35 +1270,54 @@ async function matchCanvas(
       width = art.canvas!.width,
       height = art.canvas!.height;
     const mask = group.mask!.imageData!.data;
-    for (const source of [placed.get(art)?.bare, art.canvas!]) {
-      if (!source) continue;
-      const comp = makeCanvas(width, height),
-        c = comp.getContext('2d')!;
-      // A clipping group changes RGB only; transparency belongs to the design.
-      for (let row = 0; row < height; row += 128) {
-        const lines = Math.min(128, height - row);
-        const pixels = source.getContext('2d')!.getImageData(0, row, width, lines);
-        for (const layer of effects) {
-          const effect = layer.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
-          const opacity = Math.round((layer.opacity ?? 1) * 255) / 255;
-          for (let k = 0; k < pixels.data.length; k += 4) {
-            const weight = (opacity * effect.data[k + 3]) / 255;
-            for (let channel = k; channel < k + 3; channel++) {
-              const a = pixels.data[channel],
-                b = effect.data[channel] / 255;
-              pixels.data[channel] =
-                layer.blendMode === 'screen' ? a + (255 - a) * b * weight : a * (1 - weight + weight * b);
-            }
+    const comp = makeCanvas(width, height),
+      c = comp.getContext('2d')!;
+    // A clipping group changes RGB only; transparency belongs to the design.
+    for (let row = 0; row < height; row += 128) {
+      const lines = Math.min(128, height - row);
+      const pixels = shade !== undefined
+        ? new ImageData(new Uint8ClampedArray(width * lines * 4).fill(shade), width, lines)
+        : art.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
+      for (const layer of effects) {
+        const effect = layer.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
+        const opacity = Math.round((layer.opacity ?? 1) * 255) / 255;
+        for (let k = 0; k < pixels.data.length; k += 4) {
+          const weight = (opacity * effect.data[k + 3]) / 255;
+          for (let channel = k; channel < k + 3; channel++) {
+            const a = pixels.data[channel],
+              b = effect.data[channel] / 255;
+            pixels.data[channel] =
+              layer.blendMode === 'screen' ? a + (255 - a) * b * weight : a * (1 - weight + weight * b);
           }
         }
-        for (let k = 3; k < pixels.data.length; k += 4)
-          pixels.data[k] = (pixels.data[k] * mask[row * width * 4 + k - 3]) / 255;
-        c.putImageData(pixels, 0, row);
       }
-      ctx.drawImage(comp, x, y);
-      comp.width = 1;
+      for (let k = 3; k < pixels.data.length; k += 4)
+        pixels.data[k] = ((shade !== undefined ? 255 : pixels.data[k]) * mask[row * width * 4 + k - 3]) / 255;
+      c.putImageData(pixels, 0, row);
     }
+    ctx.drawImage(comp, x, y);
+    comp.width = 1;
   }
+  return stack;
+}
+
+/** Reproduce the editable PSD stack, then solve for residual optical effects.
+ * Neutral blend layers leave the actual Smart Objects visible and editable.
+ * The corrections describe this exposure and are intentionally switchable.
+ * With `live` frames they are solved for black and white designs instead, so they fit any artwork. */
+async function matchCanvas(
+  base: HTMLCanvasElement,
+  groups: Layer[],
+  placed: SceneDocument['placed'],
+  target: HTMLCanvasElement,
+  transparent: boolean,
+  withoutGlow?: HTMLCanvasElement,
+  live?: LiveFrames
+) {
+  const { width: w, height: h } = base;
+  const stack = drawStack(base, groups, live?.shades[1]),
+    ctx = stack.getContext('2d', { willReadFrequently: true })!;
+  const dark = live && drawStack(base, groups, live.shades[0]);
   // Reuse the consumed stack and unlit rows for the density and glow layers.
   const output = target.getContext('2d')!;
   const glow = withoutGlow?.getContext('2d');
@@ -1266,6 +1331,9 @@ async function matchCanvas(
     const density = ctx.getImageData(0, y, w, lines);
     const optics = output.getImageData(0, y, w, lines);
     const unlit = glow?.getImageData(0, y, w, lines);
+    const [low, black, white] = live
+      ? [dark!, live.black, live.white].map(canvas => canvas.getContext('2d')!.getImageData(0, y, w, lines).data)
+      : [];
     const maskRows = alpha?.createImageData(w, lines);
     const src = density.data, dst = optics.data, mask = maskRows?.data;
     for (let k = 0; k < src.length; k += 4) {
@@ -1281,6 +1349,10 @@ async function matchCanvas(
           if (dst[c] > b) hasGlow = true;
           unlit.data[c] = dst[c] > b ? (255 * (dst[c] - b)) / (255 - b) : 0;
         }
+        if (low) {
+          [src[c], dst[c]] = fitFinish(low[c], a, black[c], white[c]);
+          continue;
+        }
         if (b < a) hasDensity = true;
         if (b > a) hasLight = true;
         src[c] = b < a ? (255 * b) / a : 255;
@@ -1294,6 +1366,12 @@ async function matchCanvas(
     ctx.putImageData(density, 0, y);
     paint.putImageData(optics, 0, y);
   }
+  if (live) {
+    dark!.width = live.black.width = live.white.width = 1;
+    for (const group of groups) placed.get(group.children![0])!.bare = bareSurface(live.bare, group, stack, light);
+    live.bare.width = 1;
+    hasDensity = hasLight = true;
+  }
   const corrections: Layer[] = [];
   for (const [changed, name, blendMode, canvas] of [
     [hasDensity, 'Density & ink', 'multiply', stack],
@@ -1305,7 +1383,7 @@ async function matchCanvas(
       canvas.width = 1;
       continue;
     }
-    const field = await compressedLayer(name, canvas, encode);
+    const field = await compressedLayer(name, canvas, !live);
     corrections.push({ ...field, blendMode });
     if (!field.canvas) canvas.width = 1;
   }
