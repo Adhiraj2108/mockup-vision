@@ -128,7 +128,7 @@ export async function exportHighResImage(opts: StillOptions & { format: ImageExp
 }
 
 export type DocumentRender = PsdExportOptions & {
-  kind: 'preview' | 'psd';
+  kind: 'preview' | 'psd' | 'af';
   scenes?: MockupScene[];
   maxDimension: number;
 };
@@ -138,6 +138,10 @@ export async function renderDocument(options: DocumentRender): Promise<Blob> {
   if (options.kind === 'psd') {
     const { exportLayeredMockupPsd } = await import('./psdExporter');
     return (await exportLayeredMockupPsd(options)).blob;
+  }
+  if (options.kind === 'af') {
+    const { exportLayeredMockupAf } = await import('./afExporter');
+    return (await exportLayeredMockupAf(options)).blob;
   }
   const { width, height } = getNativeExportDimensions(options.scene);
   return (await exportHighResImage({

@@ -9,9 +9,9 @@ worker.onmessage = async ({ data }: MessageEvent<DocumentRender>) => {
   }
   try {
     const scenes = data.scenes ?? [data.scene];
-    if (data.kind === 'psd' && typeof FontFace !== 'undefined' && worker.fonts &&
+    if (data.kind !== 'preview' && typeof FontFace !== 'undefined' && worker.fonts &&
         (data.includeArtwork === false || scenes.some(s => s.surfaces.some(f => !f.elements.length)))) {
-      // Blank Smart Objects contain a typeset placement guide. Workers have their own font set.
+      // Blank designs contain a typeset placement guide. Workers have their own font set.
       const font = new FontFace('Google Sans Flex', 'url(/fonts/GoogleSansFlex.ttf)');
       await font.load().then(face => worker.fonts.add(face), () => {});
     }

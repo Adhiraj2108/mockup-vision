@@ -20,6 +20,7 @@ const formats = [
   { value: 'video', label: '.mp4' },
   { value: 'mockup', label: MOCKUP_FILE_EXTENSION },
   { value: 'psd', label: '.psd' },
+  { value: 'af', label: '.af' },
 ] as const;
 const stillFormats = formats.filter(option => option.value !== 'video');
 
@@ -67,7 +68,7 @@ export function ExportPopover({ ready, loading = false, className = 'right-[calc
   const [fps, setFps] = useState(30);
   const [videoSize, setVideoSize] = useState(3840);
   const [imageScope, setImageScope] = useState<'current' | 'all'>('current');
-  const [psdScope, setPsdScope] = useState<'current' | 'all'>('current');
+  const [layeredScope, setLayeredScope] = useState<'current' | 'all'>('current');
   const { busy, progress, report, finish, reset } = useExportProgress();
   const dismissed = useRef(false);
   useEffect(() => {
@@ -80,8 +81,9 @@ export function ExportPopover({ ready, loading = false, className = 'right-[calc
   const plans = useVideoPlans(exportOpen && tab === 'video' ? native : null, fps);
   if (!scene || !native) return null;
   const mini = buildSceneMiniPalette(scene.palette);
-  const scope = tab === 'psd' ? psdScope : imageScope;
-  const canSelectImages = tab === 'image' || tab === 'psd';
+  const layered = tab === 'psd' || tab === 'af';
+  const scope = layered ? layeredScope : imageScope;
+  const canSelectImages = tab === 'image' || layered;
   const selected = exportOpen && canSelectImages && scope === 'all' ? scenes : [scene];
   const maxSide = Math.max(...selected.map(image => longestSide(getNativeExportDimensions(image))));
   const transparent = selected.some(hasCutout);
@@ -112,12 +114,12 @@ export function ExportPopover({ ready, loading = false, className = 'right-[calc
         const excludedArt = !includeArtwork && project.scenes.some((image) => image.surfaces.some((surface) => surface.elements.length));
         const current = getCurrentProject();
         if (!excludedArt && current.scenes === project.scenes && current.layout === project.layout && current.activeSceneId === project.activeSceneId) markSceneSaved();
-      } else if (tab === 'psd') {
+      } else if (layered) {
         const blob = await exportDocument({
-          kind: 'psd', scene, scenes: selected, mediaByElementId, staticBitmapsByElementId,
+          kind: tab, scene, scenes: selected, mediaByElementId, staticBitmapsByElementId,
           maxDimension: limit, includeArtwork, includeProcessedMaps, onProgress: report,
         });
-        triggerBrowserDownload(blob, `${name}.psd`);
+        triggerBrowserDownload(blob, `${name}.${tab}`);
       } else if (tab === 'video') {
         const result = await exportMockupVideo({ scene, staticBitmapsByElementId, format: 'mp4', plan: videoPlan, onProgress: report });
         triggerBrowserDownload(result.blob, `${name}.${result.ext}`);
@@ -142,7 +144,7 @@ export function ExportPopover({ ready, loading = false, className = 'right-[calc
   };
   return (
     <ResponsivePanel open={exportOpen} onDismiss={() => { dismissed.current = true; setExportOpen(false); }}
-      busy={busy && tab !== 'mockup' && tab !== 'psd'}
+      busy={busy && tab !== 'mockup' && !layered}
       label="Export" trayTitle="Export" palette={mini} trayClassName="studio-export"
       desktop={{
         portal: true,
@@ -163,18 +165,18 @@ export function ExportPopover({ ready, loading = false, className = 'right-[calc
         {canSelectImages && scenes.length > 1 && (
           <SegmentedControl label="Images to export"
             options={[{ value: 'current' as const, label: 'Current' }, { value: 'all' as const, label: `All ${scenes.length}` }]}
-            value={scope} onChange={tab === 'psd' ? setPsdScope : setImageScope} disabled={busy} />
+            value={scope} onChange={layered ? setLayeredScope : setImageScope} disabled={busy} />
         )}
         {tab === 'video' && <SegmentedControl label="Frame rate" options={[30, 60].map((value) => ({ value, label: `${value} fps` }))} value={fps} onChange={setFps} disabled={busy} />}
-        {(tab === 'mockup' || tab === 'psd') && <Toggle label="Artwork" checked={includeArtwork} onCheckedChange={setIncludeArtwork} disabled={busy} />}
-        {tab === 'psd' && <Toggle label="Processed maps" checked={includeProcessedMaps} onCheckedChange={setIncludeProcessedMaps} disabled={busy} />}
+        {(tab === 'mockup' || layered) && <Toggle label="Artwork" checked={includeArtwork} onCheckedChange={setIncludeArtwork} disabled={busy} />}
+        {layered && <Toggle label="Processed maps" checked={includeProcessedMaps} onCheckedChange={setIncludeProcessedMaps} disabled={busy} />}
       </div>
       {tab === 'mockup' && <p className="ui-type-caption text-center opacity-75 mt-[var(--ui-panel-gap)]">
         Includes full photos, even outside the crop.{includeArtwork && projectHasVideo && ' Original videos may contain audio and metadata.'}
       </p>}
       {tab !== 'mockup' && <div aria-live="polite" className="ui-type-caption opacity-75 text-center mt-[var(--ui-panel-gap)]">
         {tab === 'image' && <ImageDetails sizes={sizes} original={limit === maxSide} transparent={transparent} />}
-        {tab === 'psd' && <>{pixels(documentSize(sizes))} · {selected.length === 1 ? '1 image' : `${selected.length} images`} · Smart Objects
+        {layered && <>{pixels(documentSize(sizes))} · {selected.length === 1 ? '1 image' : `${selected.length} images`} · {tab === 'psd' ? 'Smart Objects' : 'Editable artwork'}
           <span className="block">Includes full photos, even outside the crop.</span>
         </>}
         {tab === 'video' && (videoPlan ? <>

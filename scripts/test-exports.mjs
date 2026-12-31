@@ -1,5 +1,6 @@
 // Local regression checks for the export panel, encoder selection and layered PSD.
 import assert from 'node:assert/strict';
+import { crc32, inflateSync } from 'node:zlib';
 import { createServer } from 'vite';
 import { readPsd, writePsdUint8Array } from 'ag-psd';
 
@@ -98,7 +99,64 @@ try {
       assert.deepEqual([left, top, right, bottom], i === 0 ? [7, 0, 25, 32] : [0, 7, 32, 25]);
     }
   }
-  console.log('Export size, MP4 support and PSD film alignment checks passed.');
+
+  // Unpack a native Affinity document and compare its pixels, tables and nested design.
+  const { AfDocument } = await vite.ssrLoadModule('/src/engine/gpu/afDocument.ts');
+  const ramp = (width, height) => {
+    const image = { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
+    for (let i = 0; i < width * height; i++) image.data[4 * i] = i * 7;
+    return image;
+  };
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { Object.assign(this, { width, height }); }
+    getContext() {
+      return { drawImage() {}, fillRect() {}, getImageData: (x, y, width, height) => ramp(width, height) };
+    }
+  };
+  const unpack = parts => {
+    const file = Buffer.concat(parts);
+    assert.equal(file.toString('latin1', 8, 16), 'nsrP#Inf');
+    let at = Number(file.readBigUInt64LE(16));
+    assert.equal(file.toString('latin1', at, at + 4), '#FT4');
+    const count = Number(file.readBigUInt64LE(at + 44)), entries = new Map();
+    at += 59;
+    for (let i = 0; i < count; i++) {
+      const [start, size, packed] = [5, 13, 21].map(offset => Number(file.readBigUInt64LE(at + offset)));
+      const name = file.toString('latin1', at + 44, at + 44 + file.readUInt16LE(at + 42)), method = file[at + 33];
+      assert.equal(file.toString('latin1', start, start + 4), '#Fil');
+      const stored = file.subarray(start + 4, start + 4 + packed);
+      assert.equal(crc32(stored), file.readUInt32LE(at + 38));
+      const bytes = method & 1 ? inflateSync(stored) : Buffer.from(stored);
+      if (method & 0x40) for (let k = 1; k < bytes.length; k++) bytes[k] += bytes[k - 1];
+      assert.equal(bytes.length, size);
+      assert.equal(crc32(bytes), file.readUInt32LE(at + 29));
+      entries.set(name, bytes);
+      at += 44 + name.length;
+    }
+    return entries;
+  };
+  const artwork = new AfDocument({ w: 40, h: 20 });
+  const design = await artwork.finish([await artwork.layer(new OffscreenCanvas(40, 20), { name: 'Artwork 1' })], 'Artwork');
+  const page = new AfDocument({ w: 300, h: 200 });
+  const corners = [[10, 10], [210, 20], [200, 150], [20, 140]];
+  const cells = 1, grid = Array.from({ length: 16 }, (_, i) => [i % 4 * 50, Math.floor(i / 4) * 40]);
+  const stack = [
+    await page.layer(new OffscreenCanvas(300, 200), { name: 'Base photo', locked: true }),
+    page.group('Flat', [page.artwork('Edit', design, { corners })]),
+    page.group('Curved', [page.artwork('Edit', design, { grid, cells })]),
+  ];
+  const { parts } = await page.finish(stack, 'Mockup', { preview: new Uint8Array(8) });
+  const opened = unpack(parts);
+  assert.equal(opened.keys().next().value, 'doc.dat');
+  for (const text of ['Base photo', 'Flat', 'Curved']) assert.equal(opened.get('doc.dat').includes(text), true);
+  const { data } = ramp(300, 200), tile = opened.get('d/1');
+  for (const [x, y] of [[0, 0], [255, 0], [31, 199]]) assert.equal(tile[y * 256 + x], data[4 * (y * 300 + x)]);
+  for (const name of ['edc/1', 'edc/2']) {
+    const nested = opened.get(name);
+    assert.equal(nested.toString('latin1', 0, 4), 'EmDc');
+    assert.equal(unpack([nested.subarray(8)]).get('doc.dat').includes('Artwork 1'), true);
+  }
+  console.log('Export size, MP4 support, PSD film alignment and Affinity document checks passed.');
 } finally {
   await vite.close();
 }

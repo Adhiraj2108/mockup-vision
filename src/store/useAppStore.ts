@@ -28,7 +28,7 @@ import {
   type VariationTile,
 } from '../types/mockup';
 
-export type ExportTab = 'image' | 'video' | 'mockup' | 'psd';
+export type ExportTab = 'image' | 'video' | 'mockup' | 'psd' | 'af';
 export type StudioLeftView = 'auto' | 'flat' | '3d';
 
 interface PendingLoadFile {
