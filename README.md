@@ -83,6 +83,7 @@ Drop a video onto the artwork canvas. Here a six-second loop of white and burgun
 | A finished image | **PNG**, **JPEG** or **WebP**. Export a gallery as a ZIP. |
 | A moving design | **MP4** in browsers that support video export. |
 | Layers in Photoshop | **PSD** with Smart Objects, masks, shadows and highlights. Choose **All** for the whole gallery. |
+| Layers in Affinity | **.af** with editable embedded artwork, live warps, masks, shadows and highlights. Choose **All** for the whole gallery. |
 | A reusable scene | **.mckp** keeps the maps, crop and settings, with or without your artwork. |
 
 <img src="docs/media/photoshop.gif" width="100%" alt="Exporting the laptop mockup as a PSD, opening the screen Smart Object and toggling the green artwork off and on in Photoshop.">

@@ -38,7 +38,7 @@ export interface PsdExportResult {
   surfaceCount: number;
 }
 
-function makeCanvas(width: number, height: number): HTMLCanvasElement {
+export function makeCanvas(width: number, height: number): HTMLCanvasElement {
   // ag-psd types its 2D canvas inputs as DOM canvases, including in workers.
   const c = typeof document === 'undefined'
     ? new OffscreenCanvas(1, 1) as unknown as HTMLCanvasElement
@@ -124,7 +124,7 @@ function renderCroppedBitmap(
   return canvas;
 }
 
-async function renderCroppedBlobToCanvas(blob: Blob, crop: CropState, w: number, h: number, smooth = true) {
+export async function renderCroppedBlobToCanvas(blob: Blob, crop: CropState, w: number, h: number, smooth = true) {
   const bmp = await createImageBitmap(blob);
   try {
     return renderCroppedBitmap(bmp, crop, w, h, smooth);
@@ -229,12 +229,13 @@ function buildSurfaceMaskImageData(
 }
 
 /**
- * Builds a clean, editable child PSD (`Design_XX.psd`) to embed inside a Photoshop Smart Object.
+ * Builds the layers of an editable design. The PSD embeds them as a Smart Object
+ * (`Design_XX.psd`) and the Affinity document as a nested document.
  * - Preserves every CanvasElement as its own editable layer inside the Smart Object!
  * - When empty (or `includeArtwork = false`), creates a clean studio template guide so
  *   designers immediately see perspective & upright orientation upon opening in Photoshop/Photopea.
  */
-async function buildSmartObjectChildPsd(
+function buildDesignLayers(
   surface: MockupSurface,
   soW: number,
   soH: number,
@@ -345,20 +346,20 @@ async function buildSmartObjectChildPsd(
     }
   }
 
-  const childPsd: Psd = {
-    width: soW,
-    height: soH,
+  return { layers: childLayers, canvas: compositeCanvas };
+}
+
+async function encodeDesign(layers: Layer[], canvas: HTMLCanvasElement) {
+  await compressLayers(layers);
+  return encodePsd({
+    width: canvas.width,
+    height: canvas.height,
     channels: 4,
     bitsPerChannel: 8,
     colorMode: 3, // RGB
-    canvas: compositeCanvas,
-    children: childLayers,
-  };
-
-  await compressLayers(childLayers);
-  const childPsdBytes = await encodePsd(childPsd);
-
-  return { childPsdBytes, compositeCanvas };
+    canvas,
+    children: layers,
+  });
 }
 
 /**
@@ -493,18 +494,35 @@ async function renderTiledWebGLToCanvas(
  * - Separate `Shadows & Texture` (Multiply) and `Reflections & Glare` (Screen) layers
  * - Full-res `Base Photo` layer + pre-rendered composite preview for Finder/Quick Look/Photopea/Photoshop!
  */
-interface SharedSmartObject {
+export interface SharedSmartObject {
   id: string;
   width: number;
   height: number;
-  data: Uint8Array;
+  layers: Layer[];
   canvas: HTMLCanvasElement;
 }
-async function buildScenePsd(
+/** A Smart Object's design and the surface that it's projected onto. */
+export interface PlacedDesign {
+  design: SharedSmartObject;
+  surface: MockupSurface;
+  placement: number;
+  /** Only without `encode`. */
+  bare?: HTMLCanvasElement;
+}
+export interface SceneDocument extends Dimensions {
+  psd: Psd;
+  placed: Map<Layer, PlacedDesign>;
+}
+/**
+ * With `encode: false`, layers keep their canvases and nothing is compressed or linked.
+ * The Affinity exporter reads the same stack and embeds the designs itself.
+ */
+export async function buildSceneLayers(
   opts: PsdExportOptions,
   { width: outW, height: outH }: Dimensions,
-  shared: Map<string, SharedSmartObject>
-): Promise<{ psd: Psd; width: number; height: number }> {
+  shared: Map<string, SharedSmartObject>,
+  encode = true
+): Promise<SceneDocument> {
   const { scene, onProgress } = opts;
   const includeArtwork = opts.includeArtwork ?? true;
   const owners = scene.surfaces.flatMap((s, slot) => s.placements?.map(() => slot) ?? [slot]);
@@ -546,6 +564,7 @@ async function buildScenePsd(
     await gpuRenderer.loadScene(scene);
 
     const linkedFiles: LinkedFile[] = [];
+    const placed: SceneDocument['placed'] = new Map();
     const surfaceGroups: Layer[] = [];
     const outputs =
       placements?.map((p, i) => ({
@@ -577,17 +596,19 @@ async function buildScenePsd(
         soW = existing.width;
         soH = existing.height;
       }
-      const built = existing
-        ? { childPsdBytes: existing.data, compositeCanvas: existing.canvas }
-        : await buildSmartObjectChildPsd(surf, soW, soH, fullResMedia, includeArtwork);
-
-      const { childPsdBytes, compositeCanvas: flatArtworkCanvas } = built;
+      const design = existing ?? {
+        id: makeGuid(),
+        width: soW,
+        height: soH,
+        ...buildDesignLayers(surf, soW, soH, fullResMedia, includeArtwork),
+      };
+      if (!existing) shared.set(sharedKey, design);
 
       // One render for the entire repeated set. Per-copy masks isolate its regions.
       if (owners[i - 1] !== slot) sharedPixels = undefined;
       let warpedArtCanvas = sharedPixels;
       if (!warpedArtCanvas) {
-        gpuRenderer.uploadSurfaceMedia(slot, flatArtworkCanvas, false);
+        gpuRenderer.uploadSurfaceMedia(slot, design.canvas, false);
         warpedArtCanvas = await renderTiledWebGLToCanvas(gpuRenderer, tileCanvas, scene, outW, outH, {
           artOnlySurfaceIndex: slot,
           supersample: true,
@@ -595,27 +616,20 @@ async function buildScenePsd(
         if (placements) sharedPixels = warpedArtCanvas;
       }
 
-      const linkedId = existing?.id ?? makeGuid();
-      if (!existing)
-        shared.set(sharedKey, {
-          id: linkedId,
-          width: soW,
-          height: soH,
-          data: childPsdBytes,
-          canvas: flatArtworkCanvas,
-        });
       const placedGuid = makeGuid();
       const part = scene.surfaces[slot].role ?? 'Design';
       const fileName = `Design_${surf.label}_${part}.psd`;
 
-      if (!existing)
+      if (!existing && encode) {
         linkedFiles.push({
-          id: linkedId,
+          id: design.id,
           name: fileName,
           type: '8BPS',
           creator: '8BIM',
-          data: childPsdBytes,
+          data: await encodeDesign(design.layers, design.canvas),
         });
+        design.layers = [];
+      }
 
       const [tlX, tlY] = toDocCoords(surf.corners[0]);
       const [trX, trY] = toDocCoords(surf.corners[1]);
@@ -652,7 +666,7 @@ async function buildScenePsd(
         right: bounds.right,
         canvas: warpedCropped,
         placedLayer: {
-          id: linkedId,
+          id: design.id,
           placed: placedGuid,
           type: 'raster',
           width: soW,
@@ -703,6 +717,12 @@ async function buildScenePsd(
           canvas: cropCanvasRegion(reflectionCanvas, bounds.left, bounds.top, bounds.width, bounds.height),
         });
       }
+
+      placed.set(smartObjectLayer, {
+        design,
+        surface: scene.surfaces[slot],
+        placement: placements ? i - owners.indexOf(slot) : 0,
+      });
 
       const maskImageData = buildSurfaceMaskImageData(
         maskRgba,
@@ -793,6 +813,25 @@ async function buildScenePsd(
       ? await renderFrame({ ...previewScene, compositing: { ...compSettings, emissiveBoost: 0 } })
       : undefined;
 
+    // An unencoded stack is edited live, so its finish must fit any artwork, not only this one.
+    let live: LiveFrames | undefined;
+    if (!encode) {
+      const swatch = makeCanvas(8, 8), ctx = swatch.getContext('2d')!;
+      const renderWith = (color: string) => {
+        ctx.clearRect(0, 0, 8, 8);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 8, 8);
+        for (const slot of new Set(owners)) gpuRenderer.uploadSurfaceMedia(slot, swatch, false);
+        return renderFrame({ ...previewScene, compositing: { ...previewScene.compositing, emissiveBoost: 0 } });
+      };
+      live = {
+        black: await renderWith('black'),
+        white: await renderWith('white'),
+        bare: await renderWith('transparent'),
+        shades: [0, 255].map(shade => (shade - 127.5) * compSettings.artworkContrast + 127.5),
+      };
+    }
+
     onProgress?.(80);
 
     const references: Layer[] = [];
@@ -801,7 +840,7 @@ async function buildScenePsd(
         debugView: 15,
         supersample: false,
       });
-      references.push(await processedMaps(scene, crop, maskRgba, whitePlateCanvas, reflectionCanvas, uv));
+      references.push(await processedMaps(scene, crop, maskRgba, whitePlateCanvas, reflectionCanvas, uv, encode));
     } else {
       // Surface lighting layers already own their cropped pixels.
       whitePlateCanvas.width = 1;
@@ -817,11 +856,11 @@ async function buildScenePsd(
       scene.masterHeight !== outH
     ) {
       const original: Layer = { name: 'Full source photo', hidden: true, canvas: basePhotoCanvas };
-      await embedOriginalPhoto(original, scene, crop, outW, outH, linkedFiles);
+      await embedOriginalPhoto(original, scene, crop, outW, outH, encode ? linkedFiles : undefined);
       references.unshift(original);
     }
     onProgress?.(88);
-    const match = await matchCanvas(basePhotoCanvas, surfaceGroups, compositeCanvas, isTransparent, withoutGlow);
+    const match = await matchCanvas(basePhotoCanvas, surfaceGroups, placed, compositeCanvas, isTransparent, withoutGlow, live);
     onProgress?.(100);
     const editable: Layer[] = [
       { name: 'Base photo', canvas: basePhotoCanvas, blendMode: 'normal' },
@@ -852,8 +891,8 @@ async function buildScenePsd(
       ],
     };
 
-    await compressLayers(psd.children!);
-    return { psd, width: outW, height: outH };
+    if (encode) await compressLayers(psd.children!);
+    return { psd, placed, width: outW, height: outH };
   } finally {
     gpuRenderer.dispose();
     tileCanvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -956,10 +995,10 @@ export async function exportLayeredMockupPsd(
   const sizes = scenes.map(scene => imageExportSize(scene, opts.maxDimension ?? 4096));
   const activeIndex = Math.max(0, scenes.findIndex((s) => s.id === opts.scene.id));
   const shared = new Map<string, SharedSmartObject>();
-  const documents: Awaited<ReturnType<typeof buildScenePsd>>[] = [];
+  const documents: SceneDocument[] = [];
   for (let i = 0; i < scenes.length; i++) {
     documents.push(
-      await buildScenePsd(
+      await buildSceneLayers(
         {
           ...opts,
           scene: scenes[i],
@@ -1040,10 +1079,10 @@ async function compressLayers(layers: Layer[], cache = new WeakMap<HTMLCanvasEle
 }
 
 // Read each strip only once and split it into the four planar PSD channels.
-async function compressedLayer(name: string, canvas: HTMLCanvasElement): Promise<Layer> {
+async function compressedLayer(name: string, canvas: HTMLCanvasElement, encode = true): Promise<Layer> {
+  if (!encode || typeof CompressionStream === 'undefined') return { name, canvas };
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-  if (typeof CompressionStream === 'undefined') return { name, canvas };
   const streams = ([0, 1, 2, -1] as const).map((id) => {
     const stream = new CompressionStream('deflate');
     const bytes = new Response(stream.readable).arrayBuffer();
@@ -1080,17 +1119,22 @@ async function embedOriginalPhoto(
   crop: CropState,
   w: number,
   h: number,
-  links: LinkedFile[]
+  links?: LinkedFile[]
 ) {
   const id = makeGuid();
-  const png = await imagePixels(scene.layers.masterBlob);
-  links.push({
-    id,
-    type: 'PNG ',
-    creator: '8BIM',
-    name: 'Photo.png',
-    data: new Uint8Array(await png.arrayBuffer()),
-  });
+  if (links) {
+    const png = await imagePixels(scene.layers.masterBlob);
+    links.push({
+      id,
+      type: 'PNG ',
+      creator: '8BIM',
+      name: 'Photo.png',
+      data: new Uint8Array(await png.arrayBuffer()),
+    });
+  } else {
+    const full: CropState = { ...crop, x: 0, y: 0, w: 1, h: 1 };
+    layer.canvas = await renderCroppedBlobToCanvas(scene.layers.masterBlob, full, scene.masterWidth, scene.masterHeight);
+  }
   const x = (-crop.x * w) / crop.w,
     y = (-crop.y * h) / crop.h,
     r = x + w / crop.w,
@@ -1114,12 +1158,13 @@ async function processedMaps(
   rgba: Uint8ClampedArray,
   white: HTMLCanvasElement,
   glare: HTMLCanvasElement | null,
-  uv: HTMLCanvasElement
+  uv: HTMLCanvasElement,
+  encode: boolean
 ): Promise<Layer> {
   const { width: w, height: h } = white;
   const processed: Layer[] = [];
   async function add(title: string, canvas: HTMLCanvasElement) {
-    const layer = await compressedLayer(title, canvas);
+    const layer = await compressedLayer(title, canvas, encode);
     processed.push(layer);
     if (!layer.canvas) canvas.width = 1;
     await yieldExport();
@@ -1146,18 +1191,75 @@ async function processedMaps(
   return { name: 'Processed maps', hidden: true, opened: false, children: processed };
 }
 
-/** Reproduce the editable PSD stack, then solve for residual optical effects.
- * Neutral blend layers leave the actual Smart Objects visible and editable.
- * The corrections describe this exposure and are intentionally switchable. */
-async function matchCanvas(
-  base: HTMLCanvasElement,
-  groups: Layer[],
-  target: HTMLCanvasElement,
-  transparent: boolean,
-  withoutGlow?: HTMLCanvasElement
-) {
-  const { width: w, height: h } = base;
-  const stack = makeCanvas(w, h),
+/** The scene rendered with black, white and empty designs, and the shades that the renderer makes of black and white. */
+type LiveFrames = { black: HTMLCanvasElement; white: HTMLCanvasElement; bare: HTMLCanvasElement; shades: number[] };
+
+/**
+ * The bare surface before lighting. Under the lighting and finish layers it gives back the
+ * material, so transparent parts of a design show it. Photoshop clips the lighting to the
+ * design instead, but Affinity would distort clipped layers with the live warp.
+ *
+ * A few highlights are too bright or too dark to come back through those layers. Where the
+ * design is transparent, correct `density` and `light` for them.
+ */
+function bareSurface(target: HTMLCanvasElement, group: Layer, density: HTMLCanvasElement, light: HTMLCanvasElement) {
+  const [art, ...effects] = group.children!, coverage = group.mask!.imageData!.data;
+  const left = art.left!, top = art.top!, { width, height } = art.canvas!;
+  const canvas = makeCanvas(width, height), ctx = canvas.getContext('2d')!;
+  for (let y = 0; y < height; y += 128) {
+    const lines = Math.min(128, height - y);
+    const read = (source: HTMLCanvasElement, x = 0, dy = 0) => source.getContext('2d')!.getImageData(x, y + dy, width, lines);
+    const bare = read(target, left, top), design = read(art.canvas!).data;
+    const multiply = read(density, left, top), screen = read(light, left, top);
+    const layers = effects.map(layer => ({ data: read(layer.canvas!).data, opacity: layer.opacity ?? 1, screen: layer.blendMode === 'screen' }));
+    for (let k = 0; k < bare.data.length; k++) {
+      if (k % 4 === 3) continue;
+      const wanted = bare.data[k] / 255, pixel = k - (k % 4);
+      const clear = group.hidden ? 0 : (1 - design[pixel + 3] / 255) * coverage[y * width * 4 + pixel] / 255;
+      const dim = multiply.data[k] / 255, added = screen.data[k] / 255;
+      // Undo the layers from the top down.
+      const lit = Math.min(1, Math.max(0, (wanted - added) / Math.max(1 / 255, 1 - added)) / Math.max(1 / 255, dim));
+      let value = lit;
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const amount = layers[i].data[k] / 255 * layers[i].opacity;
+        value = layers[i].screen
+          ? Math.max(0, value - amount) / Math.max(1 / 255, 1 - amount)
+          : Math.min(1, value / Math.max(1 / 255, 1 - layers[i].opacity + amount));
+      }
+      bare.data[k] = value * 255;
+      if (!clear) continue;
+      for (const layer of layers) {
+        const amount = layer.data[k] / 255 * layer.opacity;
+        value = layer.screen ? value + (1 - value) * amount : value * (1 - layer.opacity + amount);
+      }
+      const result = value * dim + (1 - value * dim) * added;
+      if (wanted > result) screen.data[k] = 255 * (1 - (1 - added) * (1 - clear * (wanted - result) / Math.max(1 / 255, 1 - result)));
+      else if (value > lit) multiply.data[k] *= 1 - clear * (1 - lit / value);
+    }
+    ctx.putImageData(bare, 0, y);
+    density.getContext('2d')!.putImageData(multiply, left, top + y);
+    light.getContext('2d')!.putImageData(screen, left, top + y);
+  }
+  return canvas;
+}
+
+/** Find the Multiply and Screen values that turn `low` into `black` and `high` into `white`. All are 0 to 255. */
+function fitFinish(low: number, high: number, black: number, white: number) {
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  let light = 0;
+  if (high - low >= 8) {
+    const slope = (white - black) / (high - low);
+    light = clamp((black - slope * low) / 255);
+    // Whites cannot gain more than Screen adds without fogging the blacks.
+    if (slope > 1 - light) light = clamp((black - low) / (255 - low));
+  } else if (white > high) light = clamp((white - high) / (255 - high));
+  const density = high ? clamp((white / 255 - light) / Math.max(1 / 255, 1 - light) / (high / 255)) : 1;
+  return [density * 255, light * 255];
+}
+
+/** Draw the photo and its lit designs, or one shade of gray in place of every design. */
+function drawStack(base: HTMLCanvasElement, groups: Layer[], shade?: number) {
+  const stack = makeCanvas(base.width, base.height),
     ctx = stack.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(base, 0, 0);
   for (const group of groups) {
@@ -1167,13 +1269,15 @@ async function matchCanvas(
       y = art.top!,
       width = art.canvas!.width,
       height = art.canvas!.height;
+    const mask = group.mask!.imageData!.data;
     const comp = makeCanvas(width, height),
       c = comp.getContext('2d')!;
     // A clipping group changes RGB only; transparency belongs to the design.
-    const mask = group.mask!.imageData!.data;
     for (let row = 0; row < height; row += 128) {
       const lines = Math.min(128, height - row);
-      const pixels = art.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
+      const pixels = shade !== undefined
+        ? new ImageData(new Uint8ClampedArray(width * lines * 4).fill(shade), width, lines)
+        : art.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
       for (const layer of effects) {
         const effect = layer.canvas!.getContext('2d')!.getImageData(0, row, width, lines);
         const opacity = Math.round((layer.opacity ?? 1) * 255) / 255;
@@ -1188,12 +1292,32 @@ async function matchCanvas(
         }
       }
       for (let k = 3; k < pixels.data.length; k += 4)
-        pixels.data[k] = (pixels.data[k] * mask[row * width * 4 + k - 3]) / 255;
+        pixels.data[k] = ((shade !== undefined ? 255 : pixels.data[k]) * mask[row * width * 4 + k - 3]) / 255;
       c.putImageData(pixels, 0, row);
     }
     ctx.drawImage(comp, x, y);
     comp.width = 1;
   }
+  return stack;
+}
+
+/** Reproduce the editable PSD stack, then solve for residual optical effects.
+ * Neutral blend layers leave the actual Smart Objects visible and editable.
+ * The corrections describe this exposure and are intentionally switchable.
+ * With `live` frames they are solved for black and white designs instead, so they fit any artwork. */
+async function matchCanvas(
+  base: HTMLCanvasElement,
+  groups: Layer[],
+  placed: SceneDocument['placed'],
+  target: HTMLCanvasElement,
+  transparent: boolean,
+  withoutGlow?: HTMLCanvasElement,
+  live?: LiveFrames
+) {
+  const { width: w, height: h } = base;
+  const stack = drawStack(base, groups, live?.shades[1]),
+    ctx = stack.getContext('2d', { willReadFrequently: true })!;
+  const dark = live && drawStack(base, groups, live.shades[0]);
   // Reuse the consumed stack and unlit rows for the density and glow layers.
   const output = target.getContext('2d')!;
   const glow = withoutGlow?.getContext('2d');
@@ -1207,6 +1331,9 @@ async function matchCanvas(
     const density = ctx.getImageData(0, y, w, lines);
     const optics = output.getImageData(0, y, w, lines);
     const unlit = glow?.getImageData(0, y, w, lines);
+    const [low, black, white] = live
+      ? [dark!, live.black, live.white].map(canvas => canvas.getContext('2d')!.getImageData(0, y, w, lines).data)
+      : [];
     const maskRows = alpha?.createImageData(w, lines);
     const src = density.data, dst = optics.data, mask = maskRows?.data;
     for (let k = 0; k < src.length; k += 4) {
@@ -1222,6 +1349,10 @@ async function matchCanvas(
           if (dst[c] > b) hasGlow = true;
           unlit.data[c] = dst[c] > b ? (255 * (dst[c] - b)) / (255 - b) : 0;
         }
+        if (low) {
+          [src[c], dst[c]] = fitFinish(low[c], a, black[c], white[c]);
+          continue;
+        }
         if (b < a) hasDensity = true;
         if (b > a) hasLight = true;
         src[c] = b < a ? (255 * b) / a : 255;
@@ -1235,6 +1366,12 @@ async function matchCanvas(
     ctx.putImageData(density, 0, y);
     paint.putImageData(optics, 0, y);
   }
+  if (live) {
+    dark!.width = live.black.width = live.white.width = 1;
+    for (const group of groups) placed.get(group.children![0])!.bare = bareSurface(live.bare, group, stack, light);
+    live.bare.width = 1;
+    hasDensity = hasLight = true;
+  }
   const corrections: Layer[] = [];
   for (const [changed, name, blendMode, canvas] of [
     [hasDensity, 'Density & ink', 'multiply', stack],
@@ -1246,7 +1383,7 @@ async function matchCanvas(
       canvas.width = 1;
       continue;
     }
-    const field = await compressedLayer(name, canvas);
+    const field = await compressedLayer(name, canvas, !live);
     corrections.push({ ...field, blendMode });
     if (!field.canvas) canvas.width = 1;
   }
